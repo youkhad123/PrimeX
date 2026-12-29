@@ -1,7 +1,8 @@
 --[[
-    PRIMEX | Voxel Wars
-    Wyvern Hub UI + Universal Script feature set
-    Open / close: RightShift
+    PRIMEX v2 | Voxel Wars
+    Wyvern Hub UI (unchanged) + rewritten feature layer
+    Open / close: RightShift (rebindable in Settings)
+    Status: syntax-checked with Luau only; NOT run inside Roblox by the author.
 ]]
 
 local Library = (function()
@@ -1248,7 +1249,7 @@ return Library
 end)()
 
 -- ============================================================
--- PRIMEX FEATURE LAYER (COMPLETE)
+-- PRIMEX FEATURE LAYER v2
 -- ============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -1259,950 +1260,30 @@ local Lighting = game:GetService("Lighting")
 local CoreGui = game:GetService("CoreGui")
 local VirtualUser = game:GetService("VirtualUser")
 local TeleportService = game:GetService("TeleportService")
-local Camera = Workspace.CurrentCamera
 local LocalPlayer = Players.LocalPlayer
-local Store = {}
+local Camera = Workspace.CurrentCamera
 
-local mousemoverel = mousemoverel or (Input and Input.MouseMove)
-local mouse1click = mouse1click
-local mouse1press = mouse1press
-local mouse1release = mouse1release
+-- ------------------------------------------------------------
+-- Executor capabilities (every one is optional, nothing is assumed)
+-- ------------------------------------------------------------
+local GENV = _G
+pcall(function() if getgenv then GENV = getgenv() end end)
 
-local S = {
-    aimbot = false, aimMode = "Mouse", aimPart = "Head", aimFOV = 140, aimSmooth = 5, aimRange = 900,
-    prediction = false, predMult = 0.05, teamCheck = true, wallCheck = false,
-    silentAim = false, silentPart = "Head", silentFOV = 160, silentHeld = false, skipHook = false,
-    autoShoot = false, autoShootDist = 350, autoShootDelay = 0.09, lastShot = 0,
-    stw = false,
-    fly = false, flySpeed = 50, speedHack = false, speedValue = 32, noclip = false, infJump = false,
-    invulnerable = false, invisible = false, ghostMode = false,
-    espPlayer = false, espLine = false, espBoxes = false, espHealth = false,
-    fullbright = false, noFog = false, perfBoost = false, antiAfk = false, autoReconnect = false, antiRagdoll = false,
-    flyConn = nil, flyBV = nil, noclipConn = nil, speedConn = nil, infJumpConn = nil,
-    invulnConn = nil, invulnFF = nil, invisConn = nil, ghostConn = nil,
-    aimBound = false, hook_ok = false, stw_ok = false,
-    tpType = "Instant", tpTarget = nil,
-}
-
--- Team helpers (FFA-aware)
-local teamCache = { time = 0, ffa = true }
-local function safeAttr(inst, name)
-    local ok, v = pcall(function() return inst:GetAttribute(name) end)
-    return ok and v or nil
-end
-local function getTeamKey(plr)
-    if plr.Team then return "team:" .. tostring(plr.Team.Name or plr.Team) end
-    local tc = plr.TeamColor
-    if tc then return "color:" .. tostring(tc.Name or tc) end
-    local attrs = {"Team","TeamId","TeamName","team","teamId"}
-    for _, a in ipairs(attrs) do
-        local v = safeAttr(plr, a)
-        if v ~= nil then return "attr:" .. a .. ":" .. tostring(v) end
-    end
-    return nil
-end
-local function updateTeamCache()
-    local now = tick()
-    if now - teamCache.time < 0.5 then return end
-    teamCache.time = now
-    local seen, count = {}, 0
-    for _, p in ipairs(Players:GetPlayers()) do
-        local k = getTeamKey(p)
-        if k and not seen[k] then seen[k] = true; count += 1 end
-    end
-    teamCache.ffa = count < 2
-end
-local function isTeammate(plr)
-    if not S.teamCheck then return false end
-    updateTeamCache()
-    if teamCache.ffa then return false end
-    local my = getTeamKey(LocalPlayer)
-    local other = getTeamKey(plr)
-    if my and other and my == other then return true end
-    return false
-end
-
--- Targeting
-local function getPart(plr, name)
-    local char = plr.Character
-    if not char then return nil end
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if not hum or hum.Health <= 0 then return nil end
-    local part
-    if name == "Head" then part = char:FindFirstChild("Head")
-    elseif name == "Torso" then part = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("LowerTorso")
-    else part = char:FindFirstChild(name) end
-    if not part then part = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart") end
-    return part
-end
-
-local wallParams = RaycastParams.new()
-wallParams.FilterType = Enum.RaycastFilterType.Exclude
-wallParams.IgnoreWater = true
-
-local function hasLOS(origin, part)
-    if not S.wallCheck then return true end
-    local ignore = { part.Parent }
-    if LocalPlayer.Character then ignore[#ignore + 1] = LocalPlayer.Character end
-    wallParams.FilterDescendantsInstances = ignore
-    S.skipHook = true
-    for _ = 1, 4 do
-        local hit = Workspace:Raycast(origin, part.Position - origin, wallParams)
-        if not hit then S.skipHook = false return true end
-        local inst = hit.Instance
-        if inst.CanCollide == false or inst.Transparency >= 0.9 then
-            ignore[#ignore + 1] = inst
-            wallParams.FilterDescendantsInstances = ignore
-        else
-            S.skipHook = false
-            return false
-        end
-    end
-    S.skipHook = false
-    return false
-end
-
-local function predict(part)
-    if not S.prediction then return part.Position end
-    local vel = part.AssemblyLinearVelocity
-    if typeof(vel) ~= "Vector3" then vel = part.Velocity or Vector3.zero end
-    local dist = (part.Position - Camera.CFrame.Position).Magnitude
-    return part.Position + vel * (S.predMult * dist * 0.02)
-end
-
-local function project(world)
-    local vp = Camera:WorldToViewportPoint(world)
-    if vp.Z <= 0 then return nil end
-    return Vector2.new(vp.X, vp.Y), vp.Z
-end
-
-local function findTarget(partName, fov, maxDist, useWall)
-    local best, bestD = nil, fov
-    local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
-    local camPos = Camera.CFrame.Position
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer and not isTeammate(plr) then
-            local part = getPart(plr, partName)
-            if part then
-                if (part.Position - camPos).Magnitude <= maxDist then
-                    if not useWall or hasLOS(camPos, part) then
-                        local sp = project(predict(part))
-                        if sp then
-                            local sd = (sp - center).Magnitude
-                            if sd < bestD then best, bestD = part, sd end
-                        end
-                    end
-                end
-            end
-        end
-    end
-    return best
-end
-
--- Hooks
-local old_namecall, old_namecall_2
-local function installHooks()
-    local function silentHandler(self, ...)
-        if S.silentAim and S.silentHeld and not S.skipHook then
-            local ok, method = pcall(getnamecallmethod)
-            if ok and (method == "Raycast" or method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList") then
-                local target = findTarget(S.silentPart, S.silentFOV, S.aimRange, false)
-                if target then
-                    local args = { ... }
-                    local modified = false
-                    pcall(function()
-                        local aimPos = predict(target)
-                        if method == "Raycast" then
-                            if typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
-                                local mag = args[2].Magnitude
-                                args[2] = (aimPos - args[1]).Unit * math.max(mag, 1000)
-                                modified = true
-                            end
-                        else
-                            local ray = args[1]
-                            if ray and ray.Origin and ray.Direction then
-                                local mag = ray.Direction.Magnitude
-                                ray.Direction = (aimPos - ray.Origin).Unit * math.max(mag, 1000)
-                                modified = true
-                            end
-                        end
-                    end)
-                    if modified and old_namecall then return old_namecall(self, table.unpack(args)) end
-                end
-            end
-        end
-        if old_namecall then return old_namecall(self, ...) end
-    end
-    if hookmetamethod then
-        local ok, old = pcall(hookmetamethod, game, "__namecall", silentHandler)
-        if ok and old then old_namecall = old end
-    elseif getrawmetatable and setreadonly and newcclosure then
-        local ok, mt = pcall(getrawmetatable, game)
-        if ok and mt and mt.__namecall then
-            old_namecall = mt.__namecall
-            pcall(setreadonly, mt, false)
-            mt.__namecall = newcclosure(silentHandler)
-            pcall(setreadonly, mt, true)
-        end
-    end
-    local function stwHandler(self, ...)
-        if S.stw and not S.skipHook then
-            local ok, method = pcall(getnamecallmethod)
-            if ok and method == "Raycast" and self == Workspace then
-                local args = { ... }
-                if typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
-                    local chars = {}
-                    for _, pl in ipairs(Players:GetPlayers()) do
-                        if pl ~= LocalPlayer and pl.Character then table.insert(chars, pl.Character) end
-                    end
-                    local newParams = RaycastParams.new()
-                    newParams.FilterType = Enum.RaycastFilterType.Include
-                    newParams.FilterDescendantsInstances = chars
-                    if old_namecall_2 then return old_namecall_2(self, args[1], args[2], newParams) end
-                end
-            end
-        end
-        if old_namecall_2 then return old_namecall_2(self, ...) end
-    end
-    if hookmetamethod then
-        local ok, old = pcall(hookmetamethod, Workspace, "__namecall", stwHandler)
-        if ok and old then old_namecall_2 = old end
-    elseif getrawmetatable and setreadonly and newcclosure then
-        local ok, mt = pcall(getrawmetatable, Workspace)
-        if ok and mt and mt.__namecall then
-            old_namecall_2 = mt.__namecall
-            pcall(setreadonly, mt, false)
-            mt.__namecall = newcclosure(stwHandler)
-            pcall(setreadonly, mt, true)
-        end
-    end
-    return old_namecall ~= nil, old_namecall_2 ~= nil
-end
-
-local silOk, stwOk = installHooks()
-S.hook_ok = silOk
-S.stw_ok = stwOk
-
-UIS.InputBegan:Connect(function(input, gp)
-    if gp then return end
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then S.silentHeld = true end
-end)
-UIS.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then S.silentHeld = false end
-end)
-
--- Aimbot
-local function aimAtPart(part)
-    if not part then return end
-    local aimPos = predict(part)
-    local factor = math.clamp(1 / math.max(S.aimSmooth, 1), 0.05, 1)
-    if S.aimMode == "Mouse" and mousemoverel then
-        local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
-        local sp = project(aimPos)
-        if not sp then return end
-        local delta = sp - center
-        if delta.Magnitude < 1 then return end
-        pcall(mousemoverel, delta.X * factor, delta.Y * factor)
-    else
-        local goal = CFrame.lookAt(Camera.CFrame.Position, aimPos)
-        Camera.CFrame = Camera.CFrame:Lerp(goal, factor)
-    end
-end
-
-local function runAimbot()
-    if not S.aimbot then return end
-    local target = findTarget(S.aimPart, S.aimFOV, S.aimRange, S.wallCheck)
-    if target then aimAtPart(target) end
-end
-
-local function startAimbot()
-    S.aimbot = true
-    if not S.aimBound then
-        local ok = pcall(function() RunService:BindToRenderStep("PrimeXAim", 1000, runAimbot) end)
-        if ok then S.aimBound = true end
-    end
-end
-
-local function stopAimbot()
-    S.aimbot = false
-    if S.aimBound then
-        pcall(function() RunService:UnbindFromRenderStep("PrimeXAim") end)
-        S.aimBound = false
-    end
-end
-
--- Auto-shoot
-local function fire()
-    if mouse1click then if pcall(mouse1click) then return end end
-    if mouse1press and mouse1release then
-        pcall(mouse1press); task.wait(0.008); pcall(mouse1release); return
-    end
-    local VIM = game:FindService("VirtualInputManager")
-    if VIM then
-        local pos = UIS:GetMouseLocation()
-        pcall(function()
-            VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 0)
-            task.wait(0.008)
-            VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 0)
-        end)
-    end
-end
-
-task.spawn(function()
-    while true do
-        task.wait(0.02)
-        if S.autoShoot then
-            local target = findTarget(S.aimPart, S.aimFOV, S.autoShootDist, S.wallCheck)
-            if target and (tick() - S.lastShot >= S.autoShootDelay) then
-                S.lastShot = tick()
-                pcall(fire)
-            end
-        end
+local mouseMoveRel = mousemoverel or (Input and Input.MouseMove)
+local HAS_DRAWING = false
+pcall(function()
+    if Drawing and Drawing.new then
+        local probe = Drawing.new("Square")
+        probe:Remove()
+        HAS_DRAWING = true
     end
 end)
 
--- Movement
-local function startSpeedLoop()
-    if S.speedConn then return end
-    S.speedConn = RunService.Heartbeat:Connect(function()
-        if not S.speedHack then return end
-        local char = LocalPlayer.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if hum and hum.WalkSpeed ~= S.speedValue then hum.WalkSpeed = S.speedValue end
-    end)
-end
-
-local function stopSpeedLoop()
-    if S.speedConn then S.speedConn:Disconnect(); S.speedConn = nil end
-    local char = LocalPlayer.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum then hum.WalkSpeed = 16 end
-end
-
-local function startFly()
-    S.fly = true
-    if S.flyConn then return end
-    S.flyConn = RunService.Heartbeat:Connect(function()
-        if not S.fly then return end
-        local char = LocalPlayer.Character
-        if not char then return end
-        local root = char:FindFirstChild("HumanoidRootPart")
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if not root or not hum then return end
-        if not S.flyBV or S.flyBV.Parent ~= root then
-            if S.flyBV then S.flyBV:Destroy() end
-            local bv = Instance.new("BodyVelocity")
-            bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-            bv.P = 10000
-            bv.Name = "PrimeXFly"
-            bv.Parent = root
-            S.flyBV = bv
-        end
-        hum.PlatformStand = true
-        local cam = Camera
-        local dir = Vector3.zero
-        if UIS:IsKeyDown(Enum.KeyCode.W) then dir += cam.CFrame.LookVector end
-        if UIS:IsKeyDown(Enum.KeyCode.S) then dir -= cam.CFrame.LookVector end
-        if UIS:IsKeyDown(Enum.KeyCode.A) then dir -= cam.CFrame.RightVector end
-        if UIS:IsKeyDown(Enum.KeyCode.D) then dir += cam.CFrame.RightVector end
-        if UIS:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.yAxis end
-        if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then dir -= Vector3.yAxis end
-        if dir.Magnitude > 0 then dir = dir.Unit end
-        S.flyBV.Velocity = dir * S.flySpeed
-    end)
-end
-
-local function stopFly()
-    S.fly = false
-    if S.flyConn then S.flyConn:Disconnect(); S.flyConn = nil end
-    if S.flyBV then S.flyBV:Destroy(); S.flyBV = nil end
-    local char = LocalPlayer.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum then hum.PlatformStand = false end
-end
-
-local noclipOrig = setmetatable({}, { __mode = "k" })
-local function startNoclip()
-    if S.noclipConn then return end
-    S.noclipConn = RunService.Stepped:Connect(function()
-        if not S.noclip then return end
-        local char = LocalPlayer.Character
-        if not char then return end
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") and p.CanCollide then
-                noclipOrig[p] = true
-                p.CanCollide = false
-            end
-        end
-    end)
-end
-
-local function stopNoclip()
-    if S.noclipConn then S.noclipConn:Disconnect(); S.noclipConn = nil end
-    for part in pairs(noclipOrig) do
-        if part.Parent then part.CanCollide = true end
-        noclipOrig[part] = nil
-    end
-    local char = LocalPlayer.Character
-    if char then
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") then p.CanCollide = true end
-        end
-    end
-end
-
-local function startInfJump()
-    if S.infJumpConn then return end
-    S.infJumpConn = UIS.JumpRequest:Connect(function()
-        if not S.infJump then return end
-        local char = LocalPlayer.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
-    end)
-end
-
-local function stopInfJump()
-    if S.infJumpConn then S.infJumpConn:Disconnect(); S.infJumpConn = nil end
-end
-
--- Character
-local function startInvuln()
-    if S.invulnConn then return end
-    local char = LocalPlayer.Character
-    if char and not S.invulnFF then
-        S.invulnFF = Instance.new("ForceField")
-        S.invulnFF.Visible = false
-        S.invulnFF.Parent = char
-    end
-    S.invulnConn = RunService.Heartbeat:Connect(function()
-        if not S.invulnerable then return end
-        local c = LocalPlayer.Character
-        if not c then return end
-        if not c:FindFirstChildOfClass("ForceField") then
-            local ff = Instance.new("ForceField")
-            ff.Visible = false
-            ff.Parent = c
-            S.invulnFF = ff
-        end
-        local hum = c:FindFirstChildOfClass("Humanoid")
-        if hum and hum.Health < hum.MaxHealth then
-            pcall(function() hum.Health = hum.MaxHealth end)
-        end
-    end)
-end
-
-local function stopInvuln()
-    if S.invulnConn then S.invulnConn:Disconnect(); S.invulnConn = nil end
-    if S.invulnFF then S.invulnFF:Destroy(); S.invulnFF = nil end
-end
-
-local function startInvis()
-    if S.invisConn then return end
-    S.invisConn = RunService.RenderStepped:Connect(function()
-        if not S.invisible then return end
-        local char = LocalPlayer.Character
-        if not char then return end
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") then
-                p.LocalTransparencyModifier = 1
-                p.Transparency = 1
-                p.CanQuery = false
-                p.CanTouch = false
-            elseif p:IsA("Decal") then
-                p.Transparency = 1
-            end
-        end
-    end)
-end
-
-local function stopInvis()
-    if S.invisConn then S.invisConn:Disconnect(); S.invisConn = nil end
-    local char = LocalPlayer.Character
-    if char then
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") then
-                p.LocalTransparencyModifier = 0
-                p.Transparency = 0
-                p.CanQuery = true
-                p.CanTouch = true
-            elseif p:IsA("Decal") then
-                p.Transparency = 0
-            end
-        end
-    end
-end
-
-local function startGhost()
-    S.ghostMode = true
-    S.invisible = true
-    S.invulnerable = true
-    startInvis()
-    startInvuln()
-    if S.ghostConn then return end
-    S.ghostConn = RunService.RenderStepped:Connect(function()
-        if not S.ghostMode then return end
-        local char = LocalPlayer.Character
-        if not char then return end
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") then
-                p.CanQuery = false
-                p.CanTouch = false
-                p.Transparency = 1
-                p.LocalTransparencyModifier = 1
-                p.CanCollide = false
-            end
-        end
-    end)
-end
-
-local function stopGhost()
-    S.ghostMode = false
-    S.invisible = false
-    S.invulnerable = false
-    stopInvis()
-    stopInvuln()
-    if S.ghostConn then S.ghostConn:Disconnect(); S.ghostConn = nil end
-    local char = LocalPlayer.Character
-    if char then
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") then
-                p.CanQuery = true
-                p.CanTouch = true
-                p.CanCollide = true
-            end
-        end
-    end
-end
-
--- World lighting
-local lightGroups = {}
-local function lightGroup(name, active, capture, apply, restore)
-    local g = lightGroups[name]
-    if active then
-        if not g then g = capture(); lightGroups[name] = g end
-        apply()
-    elseif g then
-        restore(g)
-        lightGroups[name] = nil
-    end
-end
-
-RunService.Heartbeat:Connect(function()
-    pcall(function()
-        lightGroup("bright", S.fullbright,
-            function() return { Lighting.Brightness, Lighting.ClockTime, Lighting.Ambient, Lighting.OutdoorAmbient } end,
-            function()
-                Lighting.Brightness = 2
-                Lighting.ClockTime = 14
-                Lighting.Ambient = Color3.fromRGB(178, 178, 178)
-                Lighting.OutdoorAmbient = Color3.fromRGB(178, 178, 178)
-            end,
-            function(s)
-                Lighting.Brightness, Lighting.ClockTime = s[1], s[2]
-                Lighting.Ambient, Lighting.OutdoorAmbient = s[3], s[4]
-            end)
-        lightGroup("shadow", S.fullbright or S.perfBoost,
-            function() return { Lighting.GlobalShadows } end,
-            function() Lighting.GlobalShadows = false end,
-            function(s) Lighting.GlobalShadows = s[1] end)
-        lightGroup("fog", S.noFog or S.perfBoost,
-            function()
-                local s = { Lighting.FogEnd, atm = {} }
-                for _, a in ipairs(Lighting:GetChildren()) do
-                    if a:IsA("Atmosphere") then s.atm[a] = { a.Density, a.Haze } end
-                end
-                return s
-            end,
-            function()
-                Lighting.FogEnd = 9e9
-                for _, a in ipairs(Lighting:GetChildren()) do
-                    if a:IsA("Atmosphere") then a.Density = 0; a.Haze = 0 end
-                end
-            end,
-            function(s)
-                Lighting.FogEnd = s[1]
-                for a, v in pairs(s.atm) do
-                    if a.Parent then a.Density, a.Haze = v[1], v[2] end
-                end
-            end)
-    end)
-end)
-
--- Perf boost
-local perf = { orig = setmetatable({}, { __mode = "k" }), fx = {}, water = nil, quality = nil, conn = nil, token = 0 }
-local function perfApply(d)
-    if d:IsA("Terrain") then return end
-    if d:IsA("BasePart") then
-        if not perf.orig[d] then perf.orig[d] = { d.Material, d.Reflectance, d.CastShadow } end
-        d.Material = Enum.Material.SmoothPlastic
-        d.Reflectance = 0
-        d.CastShadow = false
-    elseif d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Smoke") or d:IsA("Fire") or d:IsA("Sparkles") then
-        if not perf.orig[d] then perf.orig[d] = { d.Enabled } end
-        d.Enabled = false
-    end
-end
-
-local function perfToggle(on)
-    perf.token += 1
-    local myToken = perf.token
-    local terrain = Workspace:FindFirstChildOfClass("Terrain")
-    if on then
-        for _, e in ipairs(Lighting:GetChildren()) do
-            if e:IsA("PostEffect") and e.Enabled then perf.fx[e] = true; e.Enabled = false end
-        end
-        if terrain then
-            perf.water = { terrain.WaterWaveSize, terrain.WaterWaveSpeed, terrain.WaterReflectance }
-            terrain.WaterWaveSize = 0; terrain.WaterWaveSpeed = 0; terrain.WaterReflectance = 0
-        end
-        pcall(function()
-            perf.quality = settings().Rendering.QualityLevel
-            settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
-        end)
-        if perf.conn then perf.conn:Disconnect() end
-        perf.conn = Workspace.DescendantAdded:Connect(function(d) task.defer(function() pcall(perfApply, d) end) end)
-        task.spawn(function()
-            local n = 0
-            for _, d in ipairs(Workspace:GetDescendants()) do
-                if perf.token ~= myToken then return end
-                pcall(perfApply, d)
-                n += 1
-                if n % 300 == 0 then task.wait() end
-            end
-        end)
-    else
-        if perf.conn then perf.conn:Disconnect(); perf.conn = nil end
-        for e in pairs(perf.fx) do if e.Parent then e.Enabled = true end; perf.fx[e] = nil end
-        if terrain and perf.water then
-            terrain.WaterWaveSize = perf.water[1]
-            terrain.WaterWaveSpeed = perf.water[2]
-            terrain.WaterReflectance = perf.water[3]
-            perf.water = nil
-        end
-        if perf.quality then pcall(function() settings().Rendering.QualityLevel = perf.quality end); perf.quality = nil end
-        for d, v in pairs(perf.orig) do
-            if d.Parent then
-                pcall(function()
-                    if d:IsA("BasePart") then d.Material, d.Reflectance, d.CastShadow = v[1], v[2], v[3]
-                    else d.Enabled = v[1] end
-                end)
-            end
-            perf.orig[d] = nil
-        end
-    end
-end
-
--- Anti-AFK / Reconnect / Anti-Ragdoll
-LocalPlayer.Idled:Connect(function()
-    if S.antiAfk then
-        pcall(function()
-            VirtualUser:CaptureController()
-            VirtualUser:ClickButton2(Vector2.new())
-        end)
-    end
-end)
-
-task.spawn(function()
-    pcall(function()
-        local prompt = CoreGui:WaitForChild("RobloxPromptGui", 15):WaitForChild("promptOverlay", 15)
-        prompt.ChildAdded:Connect(function(c)
-            if c.Name == "ErrorPrompt" and S.autoReconnect then
-                task.wait(2)
-                pcall(function() TeleportService:Teleport(game.PlaceId, LocalPlayer) end)
-            end
-        end)
-    end)
-end)
-
-TeleportService.TeleportInitFailed:Connect(function()
-    if S.autoReconnect then
-        task.wait(2)
-        pcall(function() TeleportService:Teleport(game.PlaceId, LocalPlayer) end)
-    end
-end)
-
-local ragdollWas = false
-RunService.Heartbeat:Connect(function()
-    local char = LocalPlayer.Character
-    local h = char and char:FindFirstChildOfClass("Humanoid")
-    if not h then return end
-    if S.antiRagdoll then
-        ragdollWas = true
-        h:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-        h:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
-        local st = h:GetState()
-        if st == Enum.HumanoidStateType.Ragdoll or st == Enum.HumanoidStateType.FallingDown then
-            h:ChangeState(Enum.HumanoidStateType.GettingUp)
-        end
-        for _, d in ipairs(h.Parent:GetDescendants()) do
-            if d:IsA("Motor6D") and not d.Enabled then d.Enabled = true
-            elseif d:IsA("BallSocketConstraint") and d.Enabled then d.Enabled = false end
-        end
-    elseif ragdollWas then
-        ragdollWas = false
-        h:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
-        h:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
-    end
-end)
-
--- ESP
-local espLabels = {}
-local espLines = {}
-local espGlows = {}
-local espBoxSet = {}
-local GLOW_MAX = 30
-local espBoxReady = pcall(function() local d = Drawing.new("Square"); d:Remove() end) and Drawing ~= nil
-
-local function insideWindow(x, y)
-    if not Hub or not Hub.Main or not Hub.Main.Visible then return false end
-    local ap, as = Hub.Main.AbsolutePosition, Hub.Main.AbsoluteSize
-    return x >= ap.X and x <= ap.X + as.X and y >= ap.Y and y <= ap.Y + as.Y
-end
-
-local function newBoxSet()
-    local function mk(class, props)
-        local ok, d = pcall(function()
-            local dd = Drawing.new(class)
-            for k, v in pairs(props) do dd[k] = v end
-            return dd
-        end)
-        return ok and d or nil
-    end
-    return {
-        box = mk("Square", { Thickness=1, Filled=false, Visible=false }),
-        hp_bg = mk("Square", { Thickness=0, Filled=true, Transparency=0.2, Visible=false }),
-        hp_fg = mk("Square", { Thickness=0, Filled=true, Visible=false }),
-        name = mk("Text", { Size=11, Center=true, Outline=true, Visible=false }),
-        dist = mk("Text", { Size=10, Center=true, Outline=true, Visible=false }),
-    }
-end
-
-local function hideBoxSet(s)
-    if not s then return end
-    for _, d in pairs(s) do if d then pcall(function() d.Visible = false end) end end
-end
-
-local function espStep()
-    local c = Camera
-
-    -- ESP Player labels + glow
-    for pl, l in pairs(espLabels) do
-        if not pl.Parent or not S.espPlayer then l:Destroy(); espLabels[pl] = nil end
-    end
-    if S.espPlayer and c then
-        local myChar = LocalPlayer.Character
-        local myR = myChar and myChar:FindFirstChild("HumanoidRootPart")
-        for _, pl in ipairs(Players:GetPlayers()) do
-            if pl ~= LocalPlayer then
-                local head = pl.Character and pl.Character:FindFirstChild("Head")
-                local l = espLabels[pl]
-                if head then
-                    local v, on = c:WorldToViewportPoint(head.Position + Vector3.new(0, 1.6, 0))
-                    if on and not insideWindow(v.X, v.Y) then
-                        if not l then
-                            l = Instance.new("TextLabel")
-                            l.Size = UDim2.new(0, 180, 0, 16)
-                            l.AnchorPoint = Vector2.new(0.5, 1)
-                            l.BackgroundTransparency = 1
-                            l.TextColor3 = Color3.new(1, 1, 1)
-                            l.TextStrokeTransparency = 0.5
-                            l.ZIndex = 0
-                            l.Font = Enum.Font.GothamBold
-                            l.TextSize = 12
-                            l.Parent = Hub.Gui
-                            espLabels[pl] = l
-                        end
-                        local dist = myR and math.floor((head.Position - myR.Position).Magnitude) or 0
-                        l.Text = pl.DisplayName .. " [" .. dist .. "m]"
-                        l.Position = UDim2.fromOffset(v.X, v.Y)
-                        l.Visible = true
-                    elseif l then
-                        l.Visible = false
-                    end
-                elseif l then
-                    l.Visible = false
-                end
-            end
-        end
-        for pl, h in pairs(espGlows) do
-            if not pl.Parent or not pl.Character then h:Destroy(); espGlows[pl] = nil end
-        end
-        local count = 0
-        for _, pl in ipairs(Players:GetPlayers()) do
-            if pl ~= LocalPlayer and pl.Character then
-                count += 1
-                if count > GLOW_MAX then break end
-                local h = espGlows[pl]
-                if not h then
-                    h = Instance.new("Highlight")
-                    h.FillColor = Color3.new(1, 1, 1)
-                    h.FillTransparency = 0.7
-                    h.OutlineColor = Color3.new(1, 1, 1)
-                    h.OutlineTransparency = 0
-                    h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                    h.Parent = Hub.Gui
-                    espGlows[pl] = h
-                end
-                h.Adornee = pl.Character
-            end
-        end
-    else
-        for pl, h in pairs(espGlows) do h:Destroy(); espGlows[pl] = nil end
-    end
-
-    -- ESP Line
-    for pl, l in pairs(espLines) do
-        if not pl.Parent or not S.espLine then l:Destroy(); espLines[pl] = nil end
-    end
-    if S.espLine and c then
-        local vp = c.ViewportSize
-        local origin
-        local myHead = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Head")
-        if myHead and (c.CFrame.Position - myHead.Position).Magnitude > 3 then
-            local v, on = c:WorldToViewportPoint(myHead.Position)
-            origin = on and Vector2.new(v.X, v.Y) or Vector2.new(vp.X / 2, vp.Y)
-        else
-            origin = Vector2.new(vp.X / 2, vp.Y)
-        end
-        for _, pl in ipairs(Players:GetPlayers()) do
-            if pl ~= LocalPlayer then
-                local head = pl.Character and pl.Character:FindFirstChild("Head")
-                local l = espLines[pl]
-                local v, on
-                if head then v, on = c:WorldToViewportPoint(head.Position) end
-                if head and on then
-                    if not l then
-                        l = Instance.new("Frame")
-                        l.AnchorPoint = Vector2.new(0.5, 0.5)
-                        l.BackgroundColor3 = Color3.new(1, 1, 1)
-                        l.BorderSizePixel = 0
-                        l.Active = false
-                        l.ZIndex = 0
-                        l.Parent = Hub.Gui
-                        espLines[pl] = l
-                    end
-                    local b = Vector2.new(v.X, v.Y)
-                    local d = b - origin
-                    l.Size = UDim2.fromOffset(d.Magnitude, 1.5)
-                    l.Position = UDim2.fromOffset((origin.X + b.X) / 2, (origin.Y + b.Y) / 2)
-                    l.Rotation = math.deg(math.atan2(d.Y, d.X))
-                    l.Visible = true
-                elseif l then
-                    l.Visible = false
-                end
-            end
-        end
-    end
-
-    -- ESP Boxes + Health
-    if espBoxReady then
-        if not S.espBoxes and not S.espHealth then
-            for _, s in pairs(espBoxSet) do hideBoxSet(s) end
-        else
-            local camPos = c.CFrame.Position
-            for _, pl in ipairs(Players:GetPlayers()) do
-                if pl ~= LocalPlayer then
-                    local char = pl.Character
-                    local hum = char and char:FindFirstChildOfClass("Humanoid")
-                    local root = char and char:FindFirstChild("HumanoidRootPart")
-                    local head = char and char:FindFirstChild("Head")
-                    if char and hum and root and head and hum.Health > 0 then
-                        if not espBoxSet[pl] then espBoxSet[pl] = newBoxSet() end
-                        local s = espBoxSet[pl]
-                        local top, onTop = c:WorldToViewportPoint(head.Position + Vector3.new(0, 0.6, 0))
-                        local bot, onBot = c:WorldToViewportPoint(root.Position - Vector3.new(0, 3, 0))
-                        if onTop and onBot then
-                            local w = 2.2 * (1 / math.max(top.Z, 0.1)) * 240
-                            local h = math.abs(bot.Y - top.Y)
-                            local x, y = top.X - w * 0.5, top.Y
-                            if s.box then
-                                s.box.Visible = S.espBoxes
-                                s.box.Color = Color3.fromRGB(255, 70, 70)
-                                s.box.Size = Vector2.new(w, h)
-                                s.box.Position = Vector2.new(x, y)
-                            end
-                            if s.hp_bg and s.hp_fg then
-                                if S.espHealth then
-                                    local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-                                    s.hp_bg.Visible = true
-                                    s.hp_bg.Size = Vector2.new(4, h)
-                                    s.hp_bg.Position = Vector2.new(x - 8, y)
-                                    s.hp_bg.Color = Color3.fromRGB(40, 40, 40)
-                                    s.hp_fg.Visible = true
-                                    s.hp_fg.Size = Vector2.new(4, h * pct)
-                                    s.hp_fg.Position = Vector2.new(x - 8, y + h * (1 - pct))
-                                    s.hp_fg.Color = pct > 0.6 and Color3.fromRGB(80, 255, 80)
-                                        or pct > 0.3 and Color3.fromRGB(255, 220, 100)
-                                        or Color3.fromRGB(255, 80, 80)
-                                else
-                                    s.hp_bg.Visible = false
-                                    s.hp_fg.Visible = false
-                                end
-                            end
-                            local dist = (root.Position - camPos).Magnitude
-                            if s.name then
-                                s.name.Visible = S.espBoxes
-                                s.name.Text = pl.Name
-                                s.name.Color = Color3.new(1, 1, 1)
-                                s.name.Position = Vector2.new(top.X, y - 16)
-                            end
-                            if s.dist then
-                                s.dist.Visible = S.espBoxes
-                                s.dist.Text = string.format("%d m", math.floor(dist))
-                                s.dist.Color = Color3.new(1, 1, 1)
-                                s.dist.Position = Vector2.new(top.X, bot.Y + 4)
-                            end
-                        else
-                            hideBoxSet(s)
-                        end
-                    elseif espBoxSet[pl] then
-                        hideBoxSet(espBoxSet[pl])
-                    end
-                end
-            end
-        end
-    end
-end
-
-RunService.RenderStepped:Connect(function()
-    pcall(espStep)
-end)
-
--- Teleport
-local tpTween
-local function teleportToPlayer(name)
-    local target = name and Players:FindFirstChild(name)
-    if not target then return false, "Select a player first" end
-    local tr = target.Character and target.Character:FindFirstChild("HumanoidRootPart")
-    local myChar = LocalPlayer.Character
-    local r = myChar and myChar:FindFirstChild("HumanoidRootPart")
-    if not tr then return false, name .. " has no character yet" end
-    if not r then return false, "Your character is not ready" end
-    local goal = tr.CFrame * CFrame.new(0, 0, 3)
-    if S.tpType == "Tween" then
-        if tpTween then tpTween:Cancel() end
-        local dist = (r.Position - goal.Position).Magnitude
-        local t = math.clamp(dist / 120, 0.25, 4)
-        local tw = TweenService:Create(r, TweenInfo.new(t, Enum.EasingStyle.Linear), { CFrame = goal })
-        tpTween = tw
-        r.Anchored = true
-        tw.Completed:Connect(function()
-            if tpTween == tw then
-                r.Anchored = false
-                r.AssemblyLinearVelocity = Vector3.zero
-                tpTween = nil
-            end
-        end)
-        tw:Play()
-        return true, "Tweening to " .. name
-    end
-    r.CFrame = goal
-    return true, "Teleported to " .. name
-end
-
--- ============================================================
--- CONFIG & UI BUILD
--- ============================================================
+-- ------------------------------------------------------------
+-- Config (UI theme) and hub. Hub is created FIRST so that every
+-- function below can safely reference it (the old script referenced
+-- Hub before it existed, which silently broke the ESP labels).
+-- ------------------------------------------------------------
 local Config = {
     Animation = "Pop", Blur = false, Brand = true, ButtonShape = "Square",
     ClickSound = "None", Corner = 10, Font = "Gotham",
@@ -2232,159 +1313,1706 @@ local Config = {
 }
 
 local Hub = Library.new(Config)
-Hub.Store = Store
-RunService = Hub:Track(RunService)
-UIS = Hub:Track(UIS)
-local Flags = Hub.Flags
 
-local Elements = {}
-
-table.insert(Elements, { Type = "Section", Name = "PrimeX", Tab = "Main" })
-table.insert(Elements, { Type = "Label", Name = "Welcome to PrimeX for Voxel Wars. Toggle features on the left. Press RightShift to hide/show the menu.", Tab = "Main" })
-table.insert(Elements, { Type = "Section", Name = "Status", Tab = "Main" })
-table.insert(Elements, { Type = "Label", Name = "Silent Hook: " .. (S.hook_ok and "INSTALLED" or "UNAVAILABLE") .. "\nSTW Hook: " .. (S.stw_ok and "INSTALLED" or "UNAVAILABLE"), Tab = "Main" })
-table.insert(Elements, { Type = "Section", Name = "Quick Toggles", Tab = "Main" })
-table.insert(Elements, { Type = "Toggle", Name = "Aimbot", Tab = "Main", On = startAimbot, Off = stopAimbot })
-
--- Combat
-table.insert(Elements, { Type = "Section", Name = "Aimbot", Tab = "Combat" })
-table.insert(Elements, { Type = "Toggle", Name = "Aimbot", Tab = "Combat", On = startAimbot, Off = stopAimbot })
-table.insert(Elements, { Type = "Dropdown", Name = "Aim Mode", Tab = "Combat", Options = {"Mouse", "CFrame"}, Default = "Mouse", Callback = function(v) S.aimMode = v end })
-table.insert(Elements, { Type = "Dropdown", Name = "Aim Part", Tab = "Combat", Options = {"Head", "HumanoidRootPart", "Torso"}, Default = "Head", Callback = function(v) S.aimPart = v end })
-table.insert(Elements, { Type = "Slider", Name = "Aim FOV", Tab = "Combat", Min = 20, Max = 500, Default = 140, Callback = function(v) S.aimFOV = v end })
-table.insert(Elements, { Type = "Slider", Name = "Aim Smoothness", Tab = "Combat", Min = 1, Max = 50, Default = 5, Callback = function(v) S.aimSmooth = v end })
-table.insert(Elements, { Type = "Slider", Name = "Aim Range", Tab = "Combat", Min = 100, Max = 3000, Default = 900, Callback = function(v) S.aimRange = v end })
-table.insert(Elements, { Type = "Toggle", Name = "Prediction", Tab = "Combat", Default = false, On = function() S.prediction = true end, Off = function() S.prediction = false end })
-table.insert(Elements, { Type = "Slider", Name = "Prediction Mult", Tab = "Combat", Min = 0.01, Max = 0.5, Default = 0.05, Decimals = 2, Callback = function(v) S.predMult = v end })
-table.insert(Elements, { Type = "Toggle", Name = "Team Check", Tab = "Combat", Default = true, On = function() S.teamCheck = true end, Off = function() S.teamCheck = false end })
-table.insert(Elements, { Type = "Toggle", Name = "Wall Check", Tab = "Combat", Default = false, On = function() S.wallCheck = true end, Off = function() S.wallCheck = false end })
-
-table.insert(Elements, { Type = "Section", Name = "Silent Aim", Tab = "Combat" })
-table.insert(Elements, { Type = "Toggle", Name = "Silent Aim (LMB hold)", Tab = "Combat", On = function() S.silentAim = true end, Off = function() S.silentAim = false end })
-table.insert(Elements, { Type = "Dropdown", Name = "Silent Part", Tab = "Combat", Options = {"Head", "HumanoidRootPart", "Torso"}, Default = "Head", Callback = function(v) S.silentPart = v end })
-table.insert(Elements, { Type = "Slider", Name = "Silent FOV", Tab = "Combat", Min = 40, Max = 500, Default = 160, Callback = function(v) S.silentFOV = v end })
-table.insert(Elements, { Type = "Toggle", Name = "Shoot Through Walls", Tab = "Combat", On = function() S.stw = true end, Off = function() S.stw = false end })
-
-table.insert(Elements, { Type = "Section", Name = "Auto-Shoot", Tab = "Combat" })
-table.insert(Elements, { Type = "Toggle", Name = "Auto Shoot", Tab = "Combat", On = function() S.autoShoot = true end, Off = function() S.autoShoot = false end })
-table.insert(Elements, { Type = "Slider", Name = "Auto Shoot Dist", Tab = "Combat", Min = 100, Max = 1500, Default = 350, Callback = function(v) S.autoShootDist = v end })
-table.insert(Elements, { Type = "Slider", Name = "Auto Shoot Delay", Tab = "Combat", Min = 0.02, Max = 0.5, Default = 0.09, Decimals = 2, Callback = function(v) S.autoShootDelay = v end })
-
--- Movement
-table.insert(Elements, { Type = "Section", Name = "Movement", Tab = "Movement" })
-table.insert(Elements, { Type = "Toggle", Name = "Fly", Tab = "Movement", On = startFly, Off = stopFly })
-table.insert(Elements, { Type = "Slider", Name = "Fly Speed", Tab = "Movement", Min = 10, Max = 300, Default = 50, Callback = function(v) S.flySpeed = v end })
-table.insert(Elements, { Type = "Toggle", Name = "Speed Hack", Tab = "Movement",
-    On = function() S.speedHack = true; startSpeedLoop() end,
-    Off = function() S.speedHack = false; stopSpeedLoop() end })
-table.insert(Elements, { Type = "Slider", Name = "Speed Value", Tab = "Movement", Min = 16, Max = 200, Default = 32, Callback = function(v)
-    S.speedValue = v
-    if S.speedHack then
-        local char = LocalPlayer.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if hum then hum.WalkSpeed = v end
+-- ------------------------------------------------------------
+-- Janitor: everything that must die with the hub goes through here
+-- ------------------------------------------------------------
+local Janitor = { list = {} }
+function Janitor:Add(x)
+    table.insert(self.list, x)
+    return x
+end
+function Janitor:Clean()
+    local list = self.list
+    self.list = {}
+    for i = #list, 1, -1 do
+        local x = list[i]
+        pcall(function()
+            local t = typeof(x)
+            if t == "function" then x()
+            elseif t == "RBXScriptConnection" then x:Disconnect()
+            elseif t == "Instance" then x:Destroy()
+            elseif t == "thread" then task.cancel(x)
+            else
+                if x.Remove then x:Remove() elseif x.Destroy then x:Destroy() end
+            end
+        end)
     end
-end })
-table.insert(Elements, { Type = "Toggle", Name = "Noclip", Tab = "Movement",
-    On = function() S.noclip = true; startNoclip() end,
-    Off = function() S.noclip = false; stopNoclip() end })
-table.insert(Elements, { Type = "Toggle", Name = "Infinite Jump", Tab = "Movement",
-    On = function() S.infJump = true; startInfJump() end,
-    Off = function() S.infJump = false; stopInfJump() end })
-table.insert(Elements, { Type = "Button", Name = "Reset Movement", Tab = "Movement", Callback = function()
-    local char = LocalPlayer.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum then hum.WalkSpeed = 16; hum.JumpPower = 50 end
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    if root then
-        for _, v in ipairs(root:GetChildren()) do
-            if v:IsA("BodyVelocity") or v:IsA("LinearVelocity") or v:IsA("BodyGyro") then v:Destroy() end
-        end
-    end
-end })
-table.insert(Elements, { Type = "Section", Name = "Teleport", Tab = "Movement" })
-table.insert(Elements, { Type = "Dropdown", Name = "Teleport Type", Tab = "Movement", Options = {"Instant", "Tween"}, Default = "Instant", Callback = function(v) S.tpType = v end })
-table.insert(Elements, { Type = "Dropdown", Name = "Teleport To", Tab = "Movement",
-    Options = (function()
-        local out = {}
-        for _, pl in ipairs(Players:GetPlayers()) do if pl ~= LocalPlayer then out[#out + 1] = pl.Name end end
-        table.sort(out)
-        return out
-    end)(),
-    Default = "",
-    Callback = function(v) S.tpTarget = v end })
-table.insert(Elements, { Type = "Button", Name = "Teleport", Tab = "Movement", Callback = function()
-    local _, msg = teleportToPlayer(S.tpTarget)
-    Hub:Notify("Teleport", msg, 3)
-end })
-
--- Visuals
-table.insert(Elements, { Type = "Section", Name = "World", Tab = "Visuals" })
-table.insert(Elements, { Type = "Toggle", Name = "Performance Boost", Tab = "Visuals",
-    On = function() S.perfBoost = true; pcall(perfToggle, true) end,
-    Off = function() S.perfBoost = false; pcall(perfToggle, false) end })
-table.insert(Elements, { Type = "Toggle", Name = "Fullbright", Tab = "Visuals", On = function() S.fullbright = true end, Off = function() S.fullbright = false end })
-table.insert(Elements, { Type = "Toggle", Name = "No Fog", Tab = "Visuals", On = function() S.noFog = true end, Off = function() S.noFog = false end })
-
-table.insert(Elements, { Type = "Section", Name = "Player", Tab = "Visuals" })
-table.insert(Elements, { Type = "Toggle", Name = "ESP Player", Tab = "Visuals", On = function() S.espPlayer = true end, Off = function() S.espPlayer = false end })
-table.insert(Elements, { Type = "Toggle", Name = "ESP Line", Tab = "Visuals", On = function() S.espLine = true end, Off = function() S.espLine = false end })
-table.insert(Elements, { Type = "Toggle", Name = "ESP Boxes", Tab = "Visuals", On = function() S.espBoxes = true end, Off = function() S.espBoxes = false end })
-table.insert(Elements, { Type = "Toggle", Name = "ESP Health Bar", Tab = "Visuals", On = function() S.espHealth = true end, Off = function() S.espHealth = false end })
-
--- Character / Misc
-table.insert(Elements, { Type = "Section", Name = "Character", Tab = "Character" })
-table.insert(Elements, { Type = "Toggle", Name = "Invulnerability (client)", Tab = "Character",
-    On = function() S.invulnerable = true; startInvuln() end,
-    Off = function() S.invulnerable = false; stopInvuln() end })
-table.insert(Elements, { Type = "Toggle", Name = "Invisible (client)", Tab = "Character",
-    On = function() S.invisible = true; startInvis() end,
-    Off = function() S.invisible = false; stopInvis() end })
-table.insert(Elements, { Type = "Toggle", Name = "Ghost Mode (client)", Tab = "Character",
-    On = startGhost, Off = stopGhost })
-table.insert(Elements, { Type = "Section", Name = "Other", Tab = "Character" })
-table.insert(Elements, { Type = "Toggle", Name = "Anti AFK", Tab = "Character", On = function() S.antiAfk = true end, Off = function() S.antiAfk = false end })
-table.insert(Elements, { Type = "Toggle", Name = "Auto Reconnect", Tab = "Character", On = function() S.autoReconnect = true end, Off = function() S.autoReconnect = false end })
-table.insert(Elements, { Type = "Toggle", Name = "Anti Ragdoll", Tab = "Character", On = function() S.antiRagdoll = true end, Off = function() S.antiRagdoll = false end })
-
-Hub:Build(Elements, { "Main", "Combat", "Movement", "Visuals", "Character" })
-
-LocalPlayer.CharacterAdded:Connect(function()
-    task.wait(0.5)
-    if S.speedHack then
-        local char = LocalPlayer.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if hum then hum.WalkSpeed = S.speedValue end
-        startSpeedLoop()
-    end
-    if S.fly then stopFly() end
-    if S.noclip then S.noclip = true; startNoclip() end
-    if S.ghostMode then S.ghostMode = true; startGhost()
-    else
-        if S.invisible then startInvis() end
-        if S.invulnerable then startInvuln() end
-    end
-    if not S.hook_ok then
-        local a, b = installHooks()
-        S.hook_ok = a; S.stw_ok = b
-    end
-end)
-
-local origDestroy = Hub.Destroy
-function Hub:Destroy(instant)
-    S.aimbot = false
-    if S.aimBound then
-        pcall(function() RunService:UnbindFromRenderStep("PrimeXAim") end)
-        S.aimBound = false
-    end
-    stopFly(); stopSpeedLoop(); stopNoclip(); stopInfJump(); stopInvuln(); stopInvis(); stopGhost()
-    S.silentAim = false; S.autoShoot = false; S.stw = false
-    if perf.conn or next(perf.orig) then pcall(perfToggle, false) end
-    origDestroy(self, instant)
 end
 
-task.delay(2, function()
-    print("[PrimeX] diag | aimbot=" .. tostring(S.aimbot) .. " | bound=" .. tostring(S.aimBound) .. " | players=" .. tostring(#Players:GetPlayers()) .. " | ffa=" .. tostring(teamCache.ffa))
+-- ------------------------------------------------------------
+-- Settings. D = defaults (single source of truth, also used by the UI
+-- elements), S = live values.
+-- ------------------------------------------------------------
+local D = {
+    -- aim assist
+    aimbot = false, aimMode = "Mouse", aimPart = "Head", aimFOV = 140, aimSmooth = 6, aimRange = 900,
+    aimActivation = "Hold RMB", aimPriority = "Closest to crosshair", stickyTarget = true,
+    aimSens = 1.0, showFOV = true,
+    prediction = false, predLatency = 0.05, projSpeed = 0,
+    teamCheck = true, wallCheck = false, ignoreFF = true,
+    -- silent aim / shoot-through-walls
+    silentAim = false, silentPart = "Head", silentFOV = 160, silentHitChance = 100, stw = false,
+    -- trigger
+    triggerbot = false, triggerMode = "Crosshair", triggerDist = 350, triggerDelay = 0.09,
+    -- movement
+    fly = false, flySpeed = 50, speedHack = false, speedValue = 32, jumpHack = false, jumpValue = 70,
+    noclip = false, infJump = false, tpType = "Instant",
+    -- character
+    invulnerable = false, invisible = false, ghost = false, antiRagdoll = false, antiAfk = false, autoReconnect = false,
+    -- visuals
+    fullbright = false, noFog = false, perfBoost = false, fovChanger = false, fovValue = 90, unlockZoom = false,
+    espBox = false, espBoxStyle = "Full", espName = false, espDist = false, espHealth = false,
+    espTracer = false, espTracerOrigin = "Bottom", espSkeleton = false, espHeadDot = false,
+    espChams = false, espTeamColor = false, espVisCheck = false, espHideTeam = false,
+    espMaxDist = 2000, espHideUnderMenu = true,
+    espRadar = false, radarSize = 120, radarRange = 150,
+}
+local S = {}
+for k, v in pairs(D) do S[k] = v end
+S.alive = true
+S.skipHook = false
+S.aimKey = "None"
+
+local Inp = { lmb = false, focused = true }
+local Cache = { silentPart = nil, aimPart = nil, enemyChars = {}, enemyCharsAt = 0 }
+local Sticky = {}
+local errAt = {}
+
+local function guarded(name, fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then
+        local now = os.clock()
+        if (errAt[name] or 0) + 5 < now then
+            errAt[name] = now
+            warn("[PrimeX] " .. name .. ": " .. tostring(err))
+        end
+    end
+end
+
+-- ------------------------------------------------------------
+-- Generic helpers
+-- ------------------------------------------------------------
+local function getRig(plr)
+    local char = plr.Character
+    if not char then return nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not hum or not root or hum.Health <= 0 then return nil end
+    return char, hum, root
+end
+
+local function localHumanoid()
+    local c = LocalPlayer.Character
+    return c and c:FindFirstChildOfClass("Humanoid")
+end
+
+local function localRoot()
+    local c = LocalPlayer.Character
+    return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function insideWindow(x, y)
+    if not Hub or not Hub.Main or not Hub.Visible or not Hub.Main.Visible then return false end
+    local ap, as = Hub.Main.AbsolutePosition, Hub.Main.AbsoluteSize
+    return x >= ap.X and x <= ap.X + as.X and y >= ap.Y and y <= ap.Y + as.Y
+end
+
+-- true when game input should be accepted from this script (focused window, not typing, not clicking the menu)
+local function canAct()
+    if not Inp.focused then return false end
+    if UIS:GetFocusedTextBox() then return false end
+    local m = UIS:GetMouseLocation()
+    if insideWindow(m.X, m.Y) then return false end
+    return true
+end
+
+local function project(world)
+    local v = Camera:WorldToViewportPoint(world)
+    if v.Z <= 0 then return nil end
+    return Vector2.new(v.X, v.Y), v.Z
+end
+
+local function aimCenter()
+    local vs = Camera.ViewportSize
+    if UIS.MouseBehavior == Enum.MouseBehavior.LockCenter then
+        return Vector2.new(vs.X * 0.5, vs.Y * 0.5)
+    end
+    return UIS:GetMouseLocation()
+end
+
+-- ------------------------------------------------------------
+-- Teams (free-for-all aware)
+-- ------------------------------------------------------------
+local teamCache = { time = 0, ffa = true }
+local TEAM_ATTRS = { "Team", "TeamId", "TeamName", "team", "teamId" }
+local function getTeamKey(plr)
+    if plr.Team then return "team:" .. plr.Team.Name end
+    for _, a in ipairs(TEAM_ATTRS) do
+        local ok, v = pcall(function() return plr:GetAttribute(a) end)
+        if ok and v ~= nil then return "attr:" .. a .. ":" .. tostring(v) end
+    end
+    if not plr.Neutral then return "color:" .. plr.TeamColor.Name end
+    return nil
+end
+local function updateTeamCache()
+    local now = os.clock()
+    if now - teamCache.time < 0.5 then return end
+    teamCache.time = now
+    local seen, count = {}, 0
+    for _, p in ipairs(Players:GetPlayers()) do
+        local k = getTeamKey(p)
+        if k and not seen[k] then seen[k] = true; count += 1 end
+    end
+    teamCache.ffa = count < 2
+end
+local function isTeammate(plr)
+    updateTeamCache()
+    if teamCache.ffa then return false end
+    local my, other = getTeamKey(LocalPlayer), getTeamKey(plr)
+    return my ~= nil and my == other
+end
+
+-- ------------------------------------------------------------
+-- Targeting
+-- ------------------------------------------------------------
+local function getPart(char, name)
+    local part
+    if name == "Torso" then
+        part = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("LowerTorso")
+    else
+        part = char:FindFirstChild(name)
+    end
+    return part or char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+end
+
+local losParams = RaycastParams.new()
+losParams.FilterType = Enum.RaycastFilterType.Exclude
+losParams.IgnoreWater = true
+local losCache = setmetatable({}, { __mode = "k" })
+
+-- line of sight from the camera to a character part; transparent / non-collidable parts do not block
+local function isVisible(part)
+    local now = os.clock()
+    local c = losCache[part]
+    if c and now - c.t < 0.06 then return c.v end
+    local origin = Camera.CFrame.Position
+    local ignore = { part.Parent }
+    if LocalPlayer.Character then ignore[2] = LocalPlayer.Character end
+    S.skipHook = true
+    local ok, result = pcall(function()
+        losParams.FilterDescendantsInstances = ignore
+        for _ = 1, 4 do
+            local hit = Workspace:Raycast(origin, part.Position - origin, losParams)
+            if not hit then return true end
+            local inst = hit.Instance
+            if inst.CanCollide == false or inst.Transparency >= 0.9 then
+                ignore[#ignore + 1] = inst
+                losParams.FilterDescendantsInstances = ignore
+            else
+                return false
+            end
+        end
+        return false
+    end)
+    S.skipHook = false
+    result = ok and result or false
+    if not c then c = {}; losCache[part] = c end
+    c.t, c.v = now, result
+    return result
+end
+
+local function predict(part, dist)
+    if not S.prediction then return part.Position end
+    local vel = part.AssemblyLinearVelocity
+    if vel.Magnitude > 400 then vel = Vector3.zero end -- teleport / bad data
+    local t = S.predLatency
+    if S.projSpeed > 0 then t += dist / S.projSpeed end
+    return part.Position + vel * t
+end
+
+local function candidate(plr, partName, fov, maxDist, center, camPos, needLOS)
+    if plr == LocalPlayer then return nil end
+    if S.teamCheck and isTeammate(plr) then return nil end
+    local char, hum = getRig(plr)
+    if not char then return nil end
+    if S.ignoreFF and char:FindFirstChildOfClass("ForceField") then return nil end
+    local part = getPart(char, partName)
+    if not part then return nil end
+    local dist = (part.Position - camPos).Magnitude
+    if dist > maxDist then return nil end
+    local sp = project(predict(part, dist))
+    if not sp then return nil end
+    local sd = (sp - center).Magnitude
+    if sd > fov then return nil end
+    if needLOS and not isVisible(part) then return nil end
+    return part, sd, dist, hum
+end
+
+local function pickTarget(partName, fov, maxDist, needLOS, stickyKey)
+    local center, camPos = aimCenter(), Camera.CFrame.Position
+    if stickyKey and S.stickyTarget then
+        local sp = Sticky[stickyKey]
+        if sp and sp.Parent == Players then
+            local part = candidate(sp, partName, fov * 1.3, maxDist, center, camPos, needLOS)
+            if part then return part, sp end
+        end
+        Sticky[stickyKey] = nil
+    end
+    local best, bestPlr, bestScore
+    for _, plr in ipairs(Players:GetPlayers()) do
+        local part, sd, dist, hum = candidate(plr, partName, fov, maxDist, center, camPos, needLOS)
+        if part then
+            local score = sd
+            if S.aimPriority == "Closest by distance" then score = dist
+            elseif S.aimPriority == "Lowest health" then score = hum.Health end
+            if not bestScore or score < bestScore then best, bestPlr, bestScore = part, plr, score end
+        end
+    end
+    if stickyKey and bestPlr then Sticky[stickyKey] = bestPlr end
+    return best, bestPlr
+end
+
+-- ------------------------------------------------------------
+-- Input tracking
+-- ------------------------------------------------------------
+Janitor:Add(UIS.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then Inp.lmb = true end
+end))
+Janitor:Add(UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then Inp.lmb = false end
+end))
+Janitor:Add(UIS.WindowFocused:Connect(function() Inp.focused = true end))
+Janitor:Add(UIS.WindowFocusReleased:Connect(function()
+    Inp.focused = false
+    Inp.lmb = false
+end))
+Janitor:Add(Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    if Workspace.CurrentCamera then Camera = Workspace.CurrentCamera end
+end))
+
+local aimKeyCode = nil
+local function setAimKey(name)
+    S.aimKey = name
+    aimKeyCode = nil
+    if name and name ~= "None" then
+        local ok, kc = pcall(function() return Enum.KeyCode[name] end)
+        if ok then aimKeyCode = kc end
+    end
+end
+
+local function aimActive()
+    local m = S.aimActivation
+    if m == "Always" then return true end
+    if not canAct() then return false end
+    if m == "Hold RMB" then return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) end
+    if m == "Hold LMB" then return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) end
+    if m == "Hold Key" then return aimKeyCode ~= nil and UIS:IsKeyDown(aimKeyCode) end
+    return false
+end
+
+-- ------------------------------------------------------------
+-- Namecall hook (silent aim + shoot-through-walls).
+-- ONE hook is installed per executor session and stays in place; each
+-- script run only swaps the handler, so re-executing never stacks hooks
+-- and destroying the hub leaves a pure pass-through.
+-- ------------------------------------------------------------
+local Bridge = rawget(GENV, "__PrimeXBridge")
+if type(Bridge) ~= "table" then
+    Bridge = { installed = false, orig = nil, handler = nil }
+    rawset(GENV, "__PrimeXBridge", Bridge)
+end
+
+local function callOrig(method, self, ...)
+    -- namecalls made while handling can clobber the stored method name
+    if setnamecallmethod then pcall(setnamecallmethod, method) end
+    return Bridge.orig(self, ...)
+end
+
+local function installBridge()
+    if Bridge.installed then return true end
+    if not getnamecallmethod then return false end
+    local wrap = newcclosure or function(f) return f end
+    local function entry(self, ...)
+        local method = getnamecallmethod()
+        local h = Bridge.handler
+        if h then return h(method, self, ...) end
+        return Bridge.orig(self, ...)
+    end
+    if hookmetamethod then
+        local ok, old = pcall(hookmetamethod, game, "__namecall", wrap(entry))
+        if ok and old then
+            Bridge.orig, Bridge.installed = old, true
+            return true
+        end
+        return false
+    end
+    if getrawmetatable and setreadonly then
+        local ok, mt = pcall(getrawmetatable, game)
+        if ok and mt and mt.__namecall then
+            Bridge.orig = mt.__namecall
+            pcall(setreadonly, mt, false)
+            mt.__namecall = wrap(entry)
+            pcall(setreadonly, mt, true)
+            Bridge.installed = true
+            return true
+        end
+    end
+    return false
+end
+
+local function onNamecall(method, self, ...)
+    if self ~= Workspace or not Inp.lmb or S.skipHook or not S.alive then
+        return callOrig(method, self, ...)
+    end
+    if not (S.silentAim or S.stw) then return callOrig(method, self, ...) end
+    local isRay = method == "Raycast"
+    local isLegacy = method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist"
+    if not (isRay or isLegacy) then return callOrig(method, self, ...) end
+    if checkcaller and checkcaller() then return callOrig(method, self, ...) end
+
+    local args = table.pack(...)
+    local changed = false
+
+    local part = Cache.silentPart
+    if S.silentAim and part and part.Parent and (S.silentHitChance >= 100 or math.random(100) <= S.silentHitChance) then
+        if isRay then
+            local o, d = args[1], args[2]
+            if typeof(o) == "Vector3" and typeof(d) == "Vector3" then
+                local to = predict(part, (part.Position - o).Magnitude) - o
+                if to.Magnitude > 0.01 then
+                    args[2] = to.Unit * math.max(d.Magnitude, to.Magnitude + 2)
+                    changed = true
+                end
+            end
+        else
+            local ray = args[1]
+            if typeof(ray) == "Ray" then
+                local to = predict(part, (part.Position - ray.Origin).Magnitude) - ray.Origin
+                if to.Magnitude > 0.01 then
+                    args[1] = Ray.new(ray.Origin, to.Unit * math.max(ray.Direction.Magnitude, to.Magnitude + 2))
+                    changed = true
+                end
+            end
+        end
+    end
+
+    -- Heuristic: only rewrite rays that start near the camera (weapon rays), not every raycast the game makes.
+    if S.stw and isRay and typeof(args[1]) == "Vector3" and #Cache.enemyChars > 0
+        and (args[1] - Camera.CFrame.Position).Magnitude <= 15 then
+        local p = RaycastParams.new()
+        p.FilterType = Enum.RaycastFilterType.Include
+        p.FilterDescendantsInstances = Cache.enemyChars
+        p.IgnoreWater = true
+        args[3] = p
+        args.n = math.max(args.n, 3)
+        changed = true
+    end
+
+    if changed then return callOrig(method, self, table.unpack(args, 1, args.n)) end
+    return callOrig(method, self, ...)
+end
+
+local hookOk = installBridge()
+if hookOk then
+    Bridge.handler = onNamecall
+    Janitor:Add(function()
+        if Bridge.handler == onNamecall then Bridge.handler = nil end
+    end)
+end
+
+-- ------------------------------------------------------------
+-- Clicking
+-- ------------------------------------------------------------
+local lastShot = -1e9
+local function fire()
+    if mouse1click then
+        if pcall(mouse1click) then return end
+    end
+    if mouse1press and mouse1release then
+        pcall(mouse1press)
+        task.wait(0.008)
+        pcall(mouse1release)
+        return
+    end
+    local ok, VIM = pcall(game.GetService, game, "VirtualInputManager")
+    if ok and VIM then
+        local pos = UIS:GetMouseLocation()
+        pcall(function()
+            VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 0)
+            task.wait(0.008)
+            VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 0)
+        end)
+    end
+end
+
+-- ------------------------------------------------------------
+-- Aim assist
+-- ------------------------------------------------------------
+local residual = Vector2.zero
+
+local function aimAt(pos, dt)
+    local base = math.clamp(1 / math.max(S.aimSmooth, 1), 0.02, 1)
+    local alpha = 1 - (1 - base) ^ (math.clamp(dt, 0, 0.1) * 60) -- frame-rate independent
+    if S.aimMode == "Mouse" and mouseMoveRel then
+        local sp = project(pos)
+        if not sp then return end
+        local delta = (sp - aimCenter()) * alpha * S.aimSens + residual
+        local ix = delta.X >= 0 and math.floor(delta.X) or math.ceil(delta.X)
+        local iy = delta.Y >= 0 and math.floor(delta.Y) or math.ceil(delta.Y)
+        residual = delta - Vector2.new(ix, iy)
+        if ix ~= 0 or iy ~= 0 then pcall(mouseMoveRel, ix, iy) end
+    else
+        local cf = Camera.CFrame
+        Camera.CFrame = cf:Lerp(CFrame.lookAt(cf.Position, pos), alpha)
+    end
+end
+
+local function aimStep(dt)
+    if not S.aimbot or not aimActive() then
+        Cache.aimPart = nil
+        Sticky.aim = nil
+        residual = Vector2.zero
+        return
+    end
+    local part = pickTarget(S.aimPart, S.aimFOV, S.aimRange, S.wallCheck, "aim")
+    Cache.aimPart = part
+    if part then
+        aimAt(predict(part, (part.Position - Camera.CFrame.Position).Magnitude), dt)
+    else
+        residual = Vector2.zero
+    end
+end
+
+local function updateTargets(now)
+    if S.silentAim and Inp.lmb then
+        Cache.silentPart = pickTarget(S.silentPart, S.silentFOV, S.aimRange, false, "silent")
+    else
+        Cache.silentPart = nil
+        Sticky.silent = nil
+    end
+    if S.stw and Inp.lmb then
+        if now - Cache.enemyCharsAt > 0.2 then
+            Cache.enemyCharsAt = now
+            local list = {}
+            for _, pl in ipairs(Players:GetPlayers()) do
+                if pl ~= LocalPlayer and pl.Character and not (S.teamCheck and isTeammate(pl)) then
+                    list[#list + 1] = pl.Character
+                end
+            end
+            Cache.enemyChars = list
+        end
+    elseif #Cache.enemyChars > 0 then
+        Cache.enemyChars = {}
+    end
+end
+
+local trigParams = RaycastParams.new()
+trigParams.FilterType = Enum.RaycastFilterType.Exclude
+trigParams.IgnoreWater = true
+
+local function triggerHasTarget()
+    if S.triggerMode == "FOV" then
+        return pickTarget(S.aimPart, S.aimFOV, S.triggerDist, S.wallCheck, nil) ~= nil
+    end
+    local c = aimCenter()
+    local ray = Camera:ViewportPointToRay(c.X, c.Y)
+    trigParams.FilterDescendantsInstances = { LocalPlayer.Character or Workspace }
+    S.skipHook = true
+    local ok, hit = pcall(function()
+        return Workspace:Raycast(ray.Origin, ray.Direction * S.triggerDist, trigParams)
+    end)
+    S.skipHook = false
+    if not ok or not hit then return false end
+    local model = hit.Instance:FindFirstAncestorOfClass("Model")
+    local plr = model and Players:GetPlayerFromCharacter(model)
+    if not plr or plr == LocalPlayer then return false end
+    if S.teamCheck and isTeammate(plr) then return false end
+    if not getRig(plr) then return false end
+    if S.ignoreFF and model:FindFirstChildOfClass("ForceField") then return false end
+    return true
+end
+
+local function triggerStep(now)
+    if not S.triggerbot or not canAct() then return end
+    if now - lastShot < S.triggerDelay then return end
+    if triggerHasTarget() then
+        lastShot = now
+        task.spawn(fire)
+    end
+end
+
+-- ------------------------------------------------------------
+-- Character item cache (parts + decals of the local character)
+-- ------------------------------------------------------------
+local charItems = {}
+local charConn = nil
+local function isItem(i) return i:IsA("BasePart") or i:IsA("Decal") end
+local function rebuildCharItems(char)
+    charItems = {}
+    if charConn then charConn:Disconnect(); charConn = nil end
+    if not char then return end
+    for _, d in ipairs(char:GetDescendants()) do
+        if isItem(d) then charItems[#charItems + 1] = d end
+    end
+    charConn = char.DescendantAdded:Connect(function(d)
+        if isItem(d) then charItems[#charItems + 1] = d end
+    end)
+end
+Janitor:Add(function() if charConn then charConn:Disconnect(); charConn = nil end end)
+
+-- originals are stored the first time a property is changed and restored later
+local itemOrig = setmetatable({}, { __mode = "k" })
+local function mod(item, props)
+    local o = itemOrig[item]
+    if not o then o = {}; itemOrig[item] = o end
+    for k, v in pairs(props) do
+        if o[k] == nil then o[k] = item[k] end
+        if item[k] ~= v then item[k] = v end
+    end
+end
+local function restoreKeys(keys)
+    for _, item in ipairs(charItems) do
+        local o = itemOrig[item]
+        if o and item.Parent then
+            for _, k in ipairs(keys) do
+                if o[k] ~= nil then
+                    pcall(function() item[k] = o[k] end)
+                    o[k] = nil
+                end
+            end
+        end
+    end
+end
+
+local INVIS_PART = { Transparency = 1, LocalTransparencyModifier = 1, CanQuery = false, CanTouch = false }
+local INVIS_DECAL = { Transparency = 1 }
+local INVIS_KEYS = { "Transparency", "LocalTransparencyModifier", "CanQuery", "CanTouch" }
+local NOCLIP_PART = { CanCollide = false }
+local NOCLIP_KEYS = { "CanCollide" }
+local applied = { invis = false, collide = false }
+
+local function visualStep()
+    local want = S.invisible or S.ghost
+    if want then
+        applied.invis = true
+        for _, item in ipairs(charItems) do
+            if item.Parent then
+                mod(item, item:IsA("BasePart") and INVIS_PART or INVIS_DECAL)
+            end
+        end
+    elseif applied.invis then
+        applied.invis = false
+        restoreKeys(INVIS_KEYS)
+    end
+end
+
+local function collisionStep()
+    local want = S.noclip or S.ghost
+    if want then
+        applied.collide = true
+        for _, item in ipairs(charItems) do
+            if item.Parent and item:IsA("BasePart") then mod(item, NOCLIP_PART) end
+        end
+    elseif applied.collide then
+        applied.collide = false
+        restoreKeys(NOCLIP_KEYS)
+    end
+end
+
+-- ------------------------------------------------------------
+-- Movement
+-- ------------------------------------------------------------
+local origWS = setmetatable({}, { __mode = "k" })
+local origJump = setmetatable({}, { __mode = "k" })
+
+local function speedStep()
+    local hum = localHumanoid()
+    if not hum then return end
+    if S.speedHack then
+        if origWS[hum] == nil then origWS[hum] = hum.WalkSpeed end
+        if hum.WalkSpeed ~= S.speedValue then hum.WalkSpeed = S.speedValue end
+    elseif origWS[hum] ~= nil then
+        hum.WalkSpeed = origWS[hum]
+        origWS[hum] = nil
+    end
+    if S.jumpHack then
+        if origJump[hum] == nil then origJump[hum] = { hum.UseJumpPower, hum.JumpPower } end
+        if not hum.UseJumpPower then hum.UseJumpPower = true end
+        if hum.JumpPower ~= S.jumpValue then hum.JumpPower = S.jumpValue end
+    elseif origJump[hum] ~= nil then
+        hum.UseJumpPower = origJump[hum][1]
+        hum.JumpPower = origJump[hum][2]
+        origJump[hum] = nil
+    end
+end
+
+local fly = { bv = nil, bg = nil, vel = Vector3.zero, wasActive = false }
+local function destroyFlyObjects()
+    if fly.bv then fly.bv:Destroy(); fly.bv = nil end
+    if fly.bg then fly.bg:Destroy(); fly.bg = nil end
+    fly.vel = Vector3.zero
+end
+local function flyStep(dt)
+    if not S.fly then
+        if fly.wasActive then
+            fly.wasActive = false
+            destroyFlyObjects()
+            local hum = localHumanoid()
+            if hum then hum.PlatformStand = false end
+        end
+        return
+    end
+    local root, hum = localRoot(), localHumanoid()
+    if not root or not hum then return end
+    fly.wasActive = true
+    if not fly.bv or fly.bv.Parent ~= root then
+        destroyFlyObjects()
+        local bv = Instance.new("BodyVelocity")
+        bv.Name = "PrimeXFly"
+        bv.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+        bv.P = 1e4
+        bv.Velocity = Vector3.zero
+        bv.Parent = root
+        fly.bv = bv
+        local bg = Instance.new("BodyGyro")
+        bg.Name = "PrimeXFlyGyro"
+        bg.MaxTorque = Vector3.new(4e5, 4e5, 4e5)
+        bg.P = 2e4
+        bg.D = 1e3
+        bg.CFrame = root.CFrame
+        bg.Parent = root
+        fly.bg = bg
+    end
+    hum.PlatformStand = true
+    local dir = Vector3.zero
+    local cf = Camera.CFrame
+    if not UIS:GetFocusedTextBox() then
+        if UIS:IsKeyDown(Enum.KeyCode.W) then dir += cf.LookVector end
+        if UIS:IsKeyDown(Enum.KeyCode.S) then dir -= cf.LookVector end
+        if UIS:IsKeyDown(Enum.KeyCode.A) then dir -= cf.RightVector end
+        if UIS:IsKeyDown(Enum.KeyCode.D) then dir += cf.RightVector end
+        if UIS:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.yAxis end
+        if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then dir -= Vector3.yAxis end
+    end
+    local goal = dir.Magnitude > 0 and dir.Unit * S.flySpeed or Vector3.zero
+    fly.vel = fly.vel:Lerp(goal, math.clamp(dt * 10, 0, 1))
+    fly.bv.Velocity = fly.vel
+    local flat = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+    if flat.Magnitude > 1e-3 then
+        fly.bg.CFrame = CFrame.lookAt(root.Position, root.Position + flat)
+    end
+end
+
+Janitor:Add(UIS.JumpRequest:Connect(function()
+    if not S.infJump or not S.alive then return end
+    local hum = localHumanoid()
+    if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+end))
+
+-- ------------------------------------------------------------
+-- Character (client side only; the server may ignore all of it)
+-- ------------------------------------------------------------
+local invulnFF = nil
+local function invulnStep()
+    if S.invulnerable or S.ghost then
+        local c = LocalPlayer.Character
+        if not c then return end
+        if not c:FindFirstChildOfClass("ForceField") then
+            invulnFF = Instance.new("ForceField")
+            invulnFF.Visible = false
+            invulnFF.Parent = c
+        end
+        local hum = c:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 and hum.Health < hum.MaxHealth then
+            pcall(function() hum.Health = hum.MaxHealth end)
+        end
+    elseif invulnFF then
+        invulnFF:Destroy()
+        invulnFF = nil
+    end
+end
+
+local ragdoll = { was = false, scanAt = 0 }
+local function ragdollStep(now)
+    local hum = localHumanoid()
+    if not hum then return end
+    if S.antiRagdoll then
+        ragdoll.was = true
+        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+        local st = hum:GetState()
+        if st == Enum.HumanoidStateType.Ragdoll or st == Enum.HumanoidStateType.FallingDown then
+            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+        end
+        if now - ragdoll.scanAt > 0.25 then
+            ragdoll.scanAt = now
+            for _, d in ipairs(hum.Parent:GetDescendants()) do
+                if d:IsA("Motor6D") and not d.Enabled then d.Enabled = true
+                elseif d:IsA("BallSocketConstraint") and d.Enabled then d.Enabled = false end
+            end
+        end
+    elseif ragdoll.was then
+        ragdoll.was = false
+        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+    end
+end
+
+-- ------------------------------------------------------------
+-- World: lighting, camera, performance
+-- ------------------------------------------------------------
+local lightGroups = {}
+local function lightGroup(name, active, capture, apply, restore)
+    local g = lightGroups[name]
+    if active then
+        if not g then
+            g = { state = capture(), restore = restore }
+            lightGroups[name] = g
+        end
+        apply()
+    elseif g then
+        g.restore(g.state)
+        lightGroups[name] = nil
+    end
+end
+
+local function lightingStep()
+    lightGroup("bright", S.fullbright,
+        function() return { Lighting.Brightness, Lighting.ClockTime, Lighting.Ambient, Lighting.OutdoorAmbient } end,
+        function()
+            Lighting.Brightness = 2
+            Lighting.ClockTime = 14
+            Lighting.Ambient = Color3.fromRGB(178, 178, 178)
+            Lighting.OutdoorAmbient = Color3.fromRGB(178, 178, 178)
+        end,
+        function(s)
+            Lighting.Brightness, Lighting.ClockTime = s[1], s[2]
+            Lighting.Ambient, Lighting.OutdoorAmbient = s[3], s[4]
+        end)
+    lightGroup("shadow", S.fullbright or S.perfBoost,
+        function() return { Lighting.GlobalShadows } end,
+        function() Lighting.GlobalShadows = false end,
+        function(s) Lighting.GlobalShadows = s[1] end)
+    lightGroup("fog", S.noFog or S.perfBoost,
+        function()
+            local s = { Lighting.FogEnd, atm = {} }
+            for _, a in ipairs(Lighting:GetChildren()) do
+                if a:IsA("Atmosphere") then s.atm[a] = { a.Density, a.Haze } end
+            end
+            return s
+        end,
+        function()
+            Lighting.FogEnd = 9e9
+            for _, a in ipairs(Lighting:GetChildren()) do
+                if a:IsA("Atmosphere") then a.Density = 0; a.Haze = 0 end
+            end
+        end,
+        function(s)
+            Lighting.FogEnd = s[1]
+            for a, v in pairs(s.atm) do
+                if a.Parent then a.Density, a.Haze = v[1], v[2] end
+            end
+        end)
+end
+Janitor:Add(function()
+    for name, g in pairs(lightGroups) do
+        pcall(g.restore, g.state)
+        lightGroups[name] = nil
+    end
 end)
-print("[PrimeX] loaded | hook=" .. (S.hook_ok and "OK" or "FAIL") .. " | stw=" .. (S.stw_ok and "OK" or "FAIL"))
-return Hub
+
+local camState = { fov = nil }
+local function cameraStep()
+    if S.fovChanger then
+        if camState.fov == nil then camState.fov = Camera.FieldOfView end
+        if Camera.FieldOfView ~= S.fovValue then Camera.FieldOfView = S.fovValue end
+    elseif camState.fov ~= nil then
+        Camera.FieldOfView = camState.fov
+        camState.fov = nil
+    end
+end
+Janitor:Add(function()
+    if camState.fov ~= nil and Camera then Camera.FieldOfView = camState.fov end
+end)
+
+local zoomState = { max = nil }
+local function setUnlockZoom(on)
+    if on then
+        if zoomState.max == nil then zoomState.max = LocalPlayer.CameraMaxZoomDistance end
+        LocalPlayer.CameraMaxZoomDistance = 1e4
+    elseif zoomState.max ~= nil then
+        LocalPlayer.CameraMaxZoomDistance = zoomState.max
+        zoomState.max = nil
+    end
+end
+Janitor:Add(function() setUnlockZoom(false) end)
+
+local perf = { orig = setmetatable({}, { __mode = "k" }), fx = {}, water = nil, quality = nil, conn = nil, token = 0 }
+local function perfApply(d)
+    if d:IsA("Terrain") then return end
+    if d:IsA("BasePart") then
+        if not perf.orig[d] then perf.orig[d] = { d.Material, d.Reflectance, d.CastShadow } end
+        d.Material = Enum.Material.SmoothPlastic
+        d.Reflectance = 0
+        d.CastShadow = false
+    elseif d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Smoke") or d:IsA("Fire") or d:IsA("Sparkles") then
+        if not perf.orig[d] then perf.orig[d] = { d.Enabled } end
+        d.Enabled = false
+    end
+end
+
+local function perfToggle(on)
+    perf.token += 1
+    local myToken = perf.token
+    local terrain = Workspace:FindFirstChildOfClass("Terrain")
+    if on then
+        for _, e in ipairs(Lighting:GetChildren()) do
+            if e:IsA("PostEffect") and e.Enabled then perf.fx[e] = true; e.Enabled = false end
+        end
+        if terrain and not perf.water then
+            perf.water = { terrain.WaterWaveSize, terrain.WaterWaveSpeed, terrain.WaterReflectance }
+            terrain.WaterWaveSize = 0; terrain.WaterWaveSpeed = 0; terrain.WaterReflectance = 0
+        end
+        pcall(function()
+            if not perf.quality then perf.quality = settings().Rendering.QualityLevel end
+            settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+        end)
+        if perf.conn then perf.conn:Disconnect() end
+        perf.conn = Workspace.DescendantAdded:Connect(function(d)
+            task.defer(function() pcall(perfApply, d) end)
+        end)
+        task.spawn(function()
+            local n = 0
+            for _, d in ipairs(Workspace:GetDescendants()) do
+                if perf.token ~= myToken or not S.alive then return end
+                pcall(perfApply, d)
+                n += 1
+                if n % 300 == 0 then task.wait() end
+            end
+        end)
+    else
+        if perf.conn then perf.conn:Disconnect(); perf.conn = nil end
+        for e in pairs(perf.fx) do
+            if e.Parent then e.Enabled = true end
+            perf.fx[e] = nil
+        end
+        if terrain and perf.water then
+            terrain.WaterWaveSize = perf.water[1]
+            terrain.WaterWaveSpeed = perf.water[2]
+            terrain.WaterReflectance = perf.water[3]
+            perf.water = nil
+        end
+        if perf.quality then
+            pcall(function() settings().Rendering.QualityLevel = perf.quality end)
+            perf.quality = nil
+        end
+        for d, v in pairs(perf.orig) do
+            if d.Parent then
+                pcall(function()
+                    if d:IsA("BasePart") then d.Material, d.Reflectance, d.CastShadow = v[1], v[2], v[3]
+                    else d.Enabled = v[1] end
+                end)
+            end
+            perf.orig[d] = nil
+        end
+    end
+end
+Janitor:Add(function() if perf.conn or next(perf.orig) or next(perf.fx) then pcall(perfToggle, false) end end)
+
+-- ------------------------------------------------------------
+-- Drawing helpers
+-- ------------------------------------------------------------
+local drawings = {} -- every live Drawing object, so cleanup can remove all of them
+Janitor:Add(function()
+    for d in pairs(drawings) do pcall(function() d:Remove() end) end
+    table.clear(drawings)
+end)
+
+local function newDraw(class, props)
+    if not HAS_DRAWING then return nil end
+    local ok, d = pcall(Drawing.new, class)
+    if not ok or not d then return nil end
+    drawings[d] = true
+    for k, v in pairs(props) do pcall(function() d[k] = v end) end
+    return d
+end
+
+-- per-entry pool: obj.d[key] = drawing (false = creation failed), obj.t[key] = used this frame
+local function newObj() return { d = {}, t = {} } end
+local function use(obj, key, class, props)
+    local d = obj.d[key]
+    if d == nil then
+        d = newDraw(class, props) or false
+        obj.d[key] = d
+    end
+    if not d then return nil end
+    obj.t[key] = true
+    d.Visible = true
+    return d
+end
+local function finish(obj)
+    for key, d in pairs(obj.d) do
+        if d and not obj.t[key] and d.Visible then d.Visible = false end
+    end
+    table.clear(obj.t)
+end
+local function freeObj(obj)
+    for key, d in pairs(obj.d) do
+        if d then
+            drawings[d] = nil
+            pcall(function() d:Remove() end)
+        end
+        obj.d[key] = nil
+    end
+end
+
+-- ------------------------------------------------------------
+-- ESP
+-- ------------------------------------------------------------
+local R15_BONES = {
+    { "Head", "UpperTorso" }, { "UpperTorso", "LowerTorso" },
+    { "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" }, { "LeftLowerArm", "LeftHand" },
+    { "UpperTorso", "RightUpperArm" }, { "RightUpperArm", "RightLowerArm" }, { "RightLowerArm", "RightHand" },
+    { "LowerTorso", "LeftUpperLeg" }, { "LeftUpperLeg", "LeftLowerLeg" }, { "LeftLowerLeg", "LeftFoot" },
+    { "LowerTorso", "RightUpperLeg" }, { "RightUpperLeg", "RightLowerLeg" }, { "RightLowerLeg", "RightFoot" },
+}
+local R6_BONES = {
+    { "Head", "Torso" }, { "Torso", "Left Arm" }, { "Torso", "Right Arm" },
+    { "Torso", "Left Leg" }, { "Torso", "Right Leg" },
+}
+local COL_ENEMY = Color3.fromRGB(255, 70, 70)
+local COL_VISIBLE = Color3.fromRGB(90, 255, 120)
+local COL_BLACK = Color3.new(0, 0, 0)
+local COL_WHITE = Color3.new(1, 1, 1)
+local GLOW_MAX = 30
+
+local espObjs = {}   -- [Player] = drawing pool
+local guiObjs = {}   -- [Player] = { label, line }  (fallback when Drawing is missing)
+local chams = {}     -- [Player] = Highlight
+
+local function freePlayer(plr)
+    local o = espObjs[plr]
+    if o then freeObj(o); espObjs[plr] = nil end
+    local g = guiObjs[plr]
+    if g then
+        if g.label then g.label:Destroy() end
+        if g.line then g.line:Destroy() end
+        guiObjs[plr] = nil
+    end
+    local h = chams[plr]
+    if h then h:Destroy(); chams[plr] = nil end
+end
+Janitor:Add(Players.PlayerRemoving:Connect(freePlayer))
+Janitor:Add(function()
+    for plr in pairs(espObjs) do freePlayer(plr) end
+    for plr in pairs(guiObjs) do freePlayer(plr) end
+    for plr in pairs(chams) do freePlayer(plr) end
+end)
+
+local function espColor(plr, char)
+    if S.espVisCheck then
+        local head = char:FindFirstChild("Head")
+        if head and isVisible(head) then return COL_VISIBLE end
+    end
+    if S.espTeamColor and plr.Team then return plr.TeamColor.Color end
+    return COL_ENEMY
+end
+
+-- screen-space box from a world-aligned 3D box around the root part; nil when any corner is behind the camera
+local function screenBox(root, head)
+    local p = root.Position
+    local top = 3
+    if head then top = math.max(2.5, (head.Position.Y - p.Y) + head.Size.Y * 0.5 + 0.1) end
+    local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
+    for _, sx in ipairs({ -2, 2 }) do
+        for _, sy in ipairs({ top, -3 }) do
+            for _, sz in ipairs({ -2, 2 }) do
+                local v = Camera:WorldToViewportPoint(p + Vector3.new(sx, sy, sz))
+                if v.Z <= 0 then return nil end
+                if v.X < minX then minX = v.X end
+                if v.X > maxX then maxX = v.X end
+                if v.Y < minY then minY = v.Y end
+                if v.Y > maxY then maxY = v.Y end
+            end
+        end
+    end
+    -- use a tighter width than the 4x4 footprint: ~55% of the projected width
+    local cx = (minX + maxX) * 0.5
+    local w = (maxX - minX) * 0.55
+    return cx - w * 0.5, minY, w, maxY - minY
+end
+
+local function drawBox(o, x, y, w, h, col)
+    local outline = use(o, "boxO", "Square", { Thickness = 3, Filled = false, Color = COL_BLACK, ZIndex = 1 })
+    if S.espBoxStyle == "Corners" then
+        if outline then outline.Visible = false end
+        local len = math.min(w, h) * 0.3
+        local corners = {
+            { x, y, 1, 1 }, { x + w, y, -1, 1 }, { x, y + h, 1, -1 }, { x + w, y + h, -1, -1 },
+        }
+        for i, c in ipairs(corners) do
+            local a = use(o, "ch" .. i, "Line", { Thickness = 1.5, ZIndex = 2 })
+            local b = use(o, "cv" .. i, "Line", { Thickness = 1.5, ZIndex = 2 })
+            if a then a.Color = col; a.From = Vector2.new(c[1], c[2]); a.To = Vector2.new(c[1] + len * c[3], c[2]) end
+            if b then b.Color = col; b.From = Vector2.new(c[1], c[2]); b.To = Vector2.new(c[1], c[2] + len * c[4]) end
+        end
+    else
+        if outline then outline.Position = Vector2.new(x, y); outline.Size = Vector2.new(w, h) end
+        local box = use(o, "box", "Square", { Thickness = 1, Filled = false, ZIndex = 2 })
+        if box then box.Color = col; box.Position = Vector2.new(x, y); box.Size = Vector2.new(w, h) end
+    end
+end
+
+local function drawHealth(o, x, y, h, hum)
+    local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+    local bg = use(o, "hpBg", "Square", { Thickness = 1, Filled = true, Color = Color3.fromRGB(20, 20, 20), Transparency = 0.7, ZIndex = 1 })
+    local fg = use(o, "hp", "Square", { Thickness = 1, Filled = true, ZIndex = 2 })
+    if bg then bg.Position = Vector2.new(x - 7, y - 1); bg.Size = Vector2.new(4, h + 2) end
+    if fg then
+        fg.Color = Color3.new(1 - pct, pct, 0.1)
+        fg.Position = Vector2.new(x - 6, y + h * (1 - pct))
+        fg.Size = Vector2.new(2, h * pct)
+    end
+end
+
+local function drawSkeleton(o, char, hum, col)
+    local bones = hum.RigType == Enum.HumanoidRigType.R15 and R15_BONES or R6_BONES
+    for i, pair in ipairs(bones) do
+        local a, b = char:FindFirstChild(pair[1]), char:FindFirstChild(pair[2])
+        if a and b then
+            local va, vb = Camera:WorldToViewportPoint(a.Position), Camera:WorldToViewportPoint(b.Position)
+            if va.Z > 0 and vb.Z > 0 then
+                local ln = use(o, "sk" .. i, "Line", { Thickness = 1, ZIndex = 2 })
+                if ln then ln.Color = col; ln.From = Vector2.new(va.X, va.Y); ln.To = Vector2.new(vb.X, vb.Y) end
+            end
+        end
+    end
+end
+
+local function guiFallback(plr, text, bottomX, bottomY, topX, topY, show)
+    local g = guiObjs[plr]
+    if not show then
+        if g then
+            if g.label then g.label.Visible = false end
+            if g.line then g.line.Visible = false end
+        end
+        return
+    end
+    if not g then g = {}; guiObjs[plr] = g end
+    if text then
+        if not g.label then
+            g.label = Instance.new("TextLabel")
+            g.label.Size = UDim2.fromOffset(200, 16)
+            g.label.AnchorPoint = Vector2.new(0.5, 1)
+            g.label.BackgroundTransparency = 1
+            g.label.TextColor3 = COL_WHITE
+            g.label.TextStrokeTransparency = 0.5
+            g.label.Font = Enum.Font.GothamBold
+            g.label.TextSize = 12
+            g.label.ZIndex = 0
+            g.label.Parent = Hub.Gui
+        end
+        g.label.Text = text
+        g.label.Position = UDim2.fromOffset(topX, topY)
+        g.label.Visible = true
+    elseif g.label then
+        g.label.Visible = false
+    end
+    if S.espTracer then
+        if not g.line then
+            g.line = Instance.new("Frame")
+            g.line.AnchorPoint = Vector2.new(0.5, 0.5)
+            g.line.BackgroundColor3 = COL_WHITE
+            g.line.BorderSizePixel = 0
+            g.line.ZIndex = 0
+            g.line.Parent = Hub.Gui
+        end
+        local vs = Camera.ViewportSize
+        local origin = S.espTracerOrigin == "Center" and Vector2.new(vs.X / 2, vs.Y / 2)
+            or S.espTracerOrigin == "Mouse" and aimCenter()
+            or Vector2.new(vs.X / 2, vs.Y)
+        local d = Vector2.new(bottomX, bottomY) - origin
+        g.line.Size = UDim2.fromOffset(d.Magnitude, 1.5)
+        g.line.Position = UDim2.fromOffset((origin.X + bottomX) / 2, (origin.Y + bottomY) / 2)
+        g.line.Rotation = math.deg(math.atan2(d.Y, d.X))
+        g.line.Visible = true
+    elseif g.line then
+        g.line.Visible = false
+    end
+end
+
+local function hideChams()
+    for plr, h in pairs(chams) do
+        h:Destroy()
+        chams[plr] = nil
+    end
+end
+
+local function espStep()
+    local anyText = S.espName or S.espDist
+    local anyDraw = S.espBox or anyText or S.espHealth or S.espTracer or S.espSkeleton or S.espHeadDot
+    local camPos = Camera.CFrame.Position
+    local vs = Camera.ViewportSize
+    local entries = {}
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            local char, hum, root = getRig(plr)
+            local o = espObjs[plr]
+            local shown = false
+            if char and not (S.espHideTeam and isTeammate(plr)) then
+                local dist = (root.Position - camPos).Magnitude
+                if dist <= S.espMaxDist then
+                    entries[#entries + 1] = { plr = plr, char = char, dist = dist }
+                    if anyDraw then
+                        local head = char:FindFirstChild("Head")
+                        local x, y, w, h = screenBox(root, head)
+                        if x and not (S.espHideUnderMenu and insideWindow(x + w * 0.5, y + h * 0.5)) then
+                            shown = true
+                            local col = espColor(plr, char)
+                            if HAS_DRAWING then
+                                if not o then o = newObj(); espObjs[plr] = o end
+                                if S.espBox then drawBox(o, x, y, w, h, col) end
+                                if S.espHealth then drawHealth(o, x, y, h, hum) end
+                                if S.espName then
+                                    local t = use(o, "name", "Text", { Size = 13, Center = true, Outline = true, OutlineColor = COL_BLACK, ZIndex = 3 })
+                                    if t then t.Text = plr.DisplayName; t.Color = col; t.Position = Vector2.new(x + w * 0.5, y - 16) end
+                                end
+                                if S.espDist then
+                                    local t = use(o, "dist", "Text", { Size = 12, Center = true, Outline = true, OutlineColor = COL_BLACK, ZIndex = 3 })
+                                    if t then t.Text = string.format("[%d m]", math.floor(dist)); t.Color = COL_WHITE; t.Position = Vector2.new(x + w * 0.5, y + h + 2) end
+                                end
+                                if S.espTracer then
+                                    local ln = use(o, "tracer", "Line", { Thickness = 1, ZIndex = 1 })
+                                    if ln then
+                                        local origin = S.espTracerOrigin == "Center" and Vector2.new(vs.X * 0.5, vs.Y * 0.5)
+                                            or S.espTracerOrigin == "Mouse" and aimCenter()
+                                            or Vector2.new(vs.X * 0.5, vs.Y)
+                                        ln.Color = col
+                                        ln.From = origin
+                                        ln.To = Vector2.new(x + w * 0.5, y + h)
+                                    end
+                                end
+                                if S.espSkeleton then drawSkeleton(o, char, hum, col) end
+                                if S.espHeadDot and head then
+                                    local hv = Camera:WorldToViewportPoint(head.Position)
+                                    if hv.Z > 0 then
+                                        local c = use(o, "head", "Circle", { Thickness = 1, NumSides = 16, Filled = false, ZIndex = 2 })
+                                        if c then c.Color = col; c.Position = Vector2.new(hv.X, hv.Y); c.Radius = math.max(2, h * 0.07) end
+                                    end
+                                end
+                            else
+                                local text = nil
+                                if anyText or S.espHealth then
+                                    text = (S.espName and plr.DisplayName or plr.Name)
+                                    if S.espDist then text ..= " [" .. math.floor(dist) .. "m]" end
+                                    if S.espHealth then text ..= " " .. math.floor(hum.Health) .. "hp" end
+                                end
+                                guiFallback(plr, text, x + w * 0.5, y + h, x + w * 0.5, y - 2, true)
+                            end
+                        end
+                    end
+                end
+            end
+            if not shown then
+                if o then
+                    for key, d in pairs(o.d) do if d and d.Visible then d.Visible = false end end
+                end
+                local g = guiObjs[plr]
+                if g then guiFallback(plr, nil, 0, 0, 0, 0, false) end
+            end
+            if o then finish(o) end
+        end
+    end
+
+    -- chams (Highlight): nearest GLOW_MAX players only (Roblox renders at most ~31 highlights)
+    if S.espChams then
+        table.sort(entries, function(a, b) return a.dist < b.dist end)
+        local keep = {}
+        for i = 1, math.min(#entries, GLOW_MAX) do
+            local e = entries[i]
+            keep[e.plr] = true
+            local h = chams[e.plr]
+            if not h then
+                h = Instance.new("Highlight")
+                h.FillTransparency = 0.65
+                h.OutlineTransparency = 0
+                h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                h.Parent = Hub.Gui
+                chams[e.plr] = h
+            end
+            local col = espColor(e.plr, e.char)
+            h.FillColor = col
+            h.OutlineColor = col
+            h.Adornee = e.char
+        end
+        for plr, h in pairs(chams) do
+            if not keep[plr] then h:Destroy(); chams[plr] = nil end
+        end
+    elseif next(chams) then
+        hideChams()
+    end
+end
+
+-- ------------------------------------------------------------
+-- HUD: FOV circles + radar
+-- ------------------------------------------------------------
+local hud = newObj()
+local radarDots = {} -- [Player] = pool
+
+local function hudStep()
+    local center = aimCenter()
+    if S.showFOV and S.aimbot then
+        local c = use(hud, "fovAim", "Circle", { NumSides = 64, Thickness = 1, Filled = false, Color = Color3.fromRGB(255, 255, 255), Transparency = 0.6 })
+        if c then c.Position = center; c.Radius = S.aimFOV end
+    end
+    if S.showFOV and S.silentAim then
+        local c = use(hud, "fovSilent", "Circle", { NumSides = 64, Thickness = 1, Filled = false, Color = Color3.fromRGB(255, 140, 60), Transparency = 0.6 })
+        if c then c.Position = center; c.Radius = S.silentFOV end
+    end
+
+    if S.espRadar then
+        local vs = Camera.ViewportSize
+        local r = S.radarSize * 0.5
+        local rc = Vector2.new(vs.X - r - 20, r + 20)
+        local bg = use(hud, "radarBg", "Circle", { NumSides = 48, Filled = true, Color = Color3.fromRGB(10, 14, 24), Transparency = 0.5, ZIndex = 1 })
+        local ring = use(hud, "radarRing", "Circle", { NumSides = 48, Filled = false, Thickness = 1.5, Color = Color3.fromRGB(92, 200, 255), ZIndex = 2 })
+        local me = use(hud, "radarMe", "Circle", { NumSides = 12, Filled = true, Color = COL_WHITE, ZIndex = 3 })
+        if bg then bg.Position = rc; bg.Radius = r end
+        if ring then ring.Position = rc; ring.Radius = r end
+        if me then me.Position = rc; me.Radius = 3 end
+
+        local mine = localRoot()
+        local look = Camera.CFrame.LookVector
+        local flat = Vector3.new(look.X, 0, look.Z)
+        if mine and flat.Magnitude > 1e-3 then
+            local yawCF = CFrame.lookAt(Vector3.zero, flat)
+            local scale = r / math.max(S.radarRange, 1)
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= LocalPlayer then
+                    local char, _, root = getRig(plr)
+                    local dot = radarDots[plr]
+                    if char and not (S.espHideTeam and isTeammate(plr)) then
+                        if not dot then dot = newObj(); radarDots[plr] = dot end
+                        local rel = root.Position - mine.Position
+                        local lv = yawCF:VectorToObjectSpace(Vector3.new(rel.X, 0, rel.Z))
+                        local p = Vector2.new(lv.X, lv.Z) * scale
+                        if p.Magnitude > r - 3 then p = p.Unit * (r - 3) end
+                        local d = use(dot, "dot", "Circle", { NumSides = 10, Filled = true, ZIndex = 3 })
+                        if d then d.Position = rc + p; d.Radius = 3; d.Color = espColor(plr, char) end
+                    end
+                    if dot then finish(dot) end
+                end
+            end
+        end
+    else
+        for _, dot in pairs(radarDots) do
+            for _, d in pairs(dot.d) do if d and d.Visible then d.Visible = false end end
+        end
+    end
+    finish(hud)
+end
+Janitor:Add(Players.PlayerRemoving:Connect(function(plr)
+    local dot = radarDots[plr]
+    if dot then freeObj(dot); radarDots[plr] = nil end
+end))
+Janitor:Add(function()
+    for plr, dot in pairs(radarDots) do freeObj(dot); radarDots[plr] = nil end
+    freeObj(hud)
+end)
+
+-- ------------------------------------------------------------
+-- Teleport
+-- ------------------------------------------------------------
+local tpTween = nil
+local function findPlayer(query)
+    if not query or query == "" then return nil end
+    local lq = string.lower(query)
+    local prefix, sub
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer then
+            local n, dn = string.lower(p.Name), string.lower(p.DisplayName)
+            if n == lq or dn == lq then return p end
+            if not prefix and (string.sub(n, 1, #lq) == lq or string.sub(dn, 1, #lq) == lq) then prefix = p end
+            if not sub and (string.find(n, lq, 1, true) or string.find(dn, lq, 1, true)) then sub = p end
+        end
+    end
+    return prefix or sub
+end
+
+local function teleportToPlayer(plr)
+    if not plr then return false, "Select a player first" end
+    local _, _, tr = getRig(plr)
+    local r = localRoot()
+    if not tr then return false, plr.Name .. " has no live character" end
+    if not r then return false, "Your character is not ready" end
+    local goal = tr.CFrame * CFrame.new(0, 0, 3)
+    if S.tpType == "Tween" then
+        if tpTween then tpTween:Cancel() end
+        local t = math.clamp((r.Position - goal.Position).Magnitude / 120, 0.25, 4)
+        local tw = TweenService:Create(r, TweenInfo.new(t, Enum.EasingStyle.Linear), { CFrame = goal })
+        tpTween = tw
+        r.Anchored = true
+        tw.Completed:Connect(function()
+            if tpTween == tw then
+                tpTween = nil
+                if r.Parent then
+                    r.Anchored = false
+                    r.AssemblyLinearVelocity = Vector3.zero
+                end
+            end
+        end)
+        tw:Play()
+        return true, "Tweening to " .. plr.Name
+    end
+    r.CFrame = goal
+    r.AssemblyLinearVelocity = Vector3.zero
+    return true, "Teleported to " .. plr.Name
+end
+Janitor:Add(function()
+    if tpTween then
+        tpTween:Cancel()
+        tpTween = nil
+        local r = localRoot()
+        if r then r.Anchored = false end
+    end
+end)
+
+local function nearestEnemy()
+    local r = localRoot()
+    if not r then return nil end
+    local best, bestD
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and not (S.teamCheck and isTeammate(p)) then
+            local _, _, root = getRig(p)
+            if root then
+                local d = (root.Position - r.Position).Magnitude
+                if not bestD or d < bestD then best, bestD = p, d end
+            end
+        end
+    end
+    return best
+end
+
+local cycleIndex = 0
+local function nextPlayer()
+    local list = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and getRig(p) then list[#list + 1] = p end
+    end
+    if #list == 0 then return nil end
+    table.sort(list, function(a, b) return a.Name < b.Name end)
+    cycleIndex = cycleIndex % #list + 1
+    return list[cycleIndex]
+end
+
+-- ------------------------------------------------------------
+-- Misc services
+-- ------------------------------------------------------------
+local function rejoin()
+    pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer) end)
+    task.delay(6, function()
+        if S.alive then
+            pcall(function() TeleportService:Teleport(game.PlaceId, LocalPlayer) end)
+        end
+    end)
+end
+
+Janitor:Add(LocalPlayer.Idled:Connect(function()
+    if not S.antiAfk then return end
+    pcall(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new())
+    end)
+end))
+
+task.spawn(function()
+    pcall(function()
+        local gui = CoreGui:WaitForChild("RobloxPromptGui", 15)
+        local overlay = gui and gui:WaitForChild("promptOverlay", 15)
+        if not overlay or not S.alive then return end
+        Janitor:Add(overlay.ChildAdded:Connect(function(c)
+            if c.Name == "ErrorPrompt" and S.autoReconnect and S.alive then
+                task.wait(2)
+                rejoin()
+            end
+        end))
+    end)
+end)
+Janitor:Add(TeleportService.TeleportInitFailed:Connect(function()
+    if S.autoReconnect and S.alive then
+        task.wait(2)
+        pcall(function() TeleportService:Teleport(game.PlaceId, LocalPlayer) end)
+    end
+end))
+
+-- ------------------------------------------------------------
+-- Frame loops
+-- ------------------------------------------------------------
+local lastFrame = os.clock()
+local function onFrame()
+    local now = os.clock()
+    local dt = now - lastFrame
+    lastFrame = now
+    if not S.alive then return end
+    Camera = Workspace.CurrentCamera or Camera
+    if not Camera then return end
+    guarded("targets", updateTargets, now)
+    guarded("aim", aimStep, dt)
+    guarded("trigger", triggerStep, now)
+    guarded("camera", cameraStep)
+    guarded("visual", visualStep)
+    guarded("esp", espStep)
+    guarded("hud", hudStep)
+end
+
+local lastBeat = os.clock()
+local function onHeartbeat()
+    local now = os.clock()
+    local dt = now - lastBeat
+    lastBeat = now
+    if not S.alive then return end
+    guarded("speed", speedStep)
+    guarded("fly", flyStep, dt)
+    guarded("invuln", invulnStep)
+    guarded("ragdoll", ragdollStep, now)
+    guarded("lighting", lightingStep)
+end
+
+local okBind = pcall(function() RunService:BindToRenderStep("PrimeXFrame", 1000, onFrame) end)
+if okBind then
+    Janitor:Add(function() pcall(function() RunService:UnbindFromRenderStep("PrimeXFrame") end) end)
+end
+Janitor:Add(RunService.Heartbeat:Connect(onHeartbeat))
+Janitor:Add(RunService.Stepped:Connect(function() if S.alive then guarded("collision", collisionStep) end end))
+
+-- ============================================================
+-- UI
+-- ============================================================
+local Elements = {}
+local function add(e) table.insert(Elements, e) end
+local function section(tab, name) add({ Type = "Section", Name = name, Tab = tab }) end
+local function label(tab, text) add({ Type = "Label", Name = text, Tab = tab }) end
+local function button(tab, name, desc, cb) add({ Type = "Button", Name = name, Tab = tab, Desc = desc, Callback = cb }) end
+local function toggle(tab, name, key, desc, onFn, offFn)
+    add({
+        Type = "Toggle", Name = name, Tab = tab, Desc = desc, Default = D[key],
+        On = function() S[key] = true; if onFn then onFn() end end,
+        Off = function() S[key] = false; if offFn then offFn() end end,
+    })
+end
+local function slider(tab, name, key, min, max, decimals, desc, after)
+    add({
+        Type = "Slider", Name = name, Tab = tab, Desc = desc, Min = min, Max = max, Decimals = decimals, Default = D[key],
+        Callback = function(v) S[key] = v; if after then after(v) end end,
+    })
+end
+local function dropdown(tab, name, key, options, desc, after)
+    add({
+        Type = "Dropdown", Name = name, Tab = tab, Desc = desc, Options = options, Default = D[key],
+        Callback = function(v) S[key] = v; if after then after(v) end end,
+    })
+end
+local function keybind(tab, name, key, desc, cb, onChange)
+    add({ Type = "Keybind", Name = name, Tab = tab, Desc = desc, Key = key, Callback = cb, OnChange = onChange })
+end
+
+local function flip(name)
+    Hub:Set(name, not Hub.Flags[name])
+end
+
+local function panic()
+    local names = {}
+    for n, v in pairs(Hub.Flags) do
+        if v == true and Hub.Setters[n] then names[#names + 1] = n end
+    end
+    for _, n in ipairs(names) do pcall(Hub.Setters[n], false) end
+    Hub:Notify("PrimeX", "All features switched off", 3)
+end
+
+-- ---- Main -------------------------------------------------------------
+section("Main", "PrimeX v2")
+label("Main", "Voxel Wars toolkit. Toggle features on the tabs on the left. RightShift hides / shows the menu (rebind it in Settings).")
+section("Main", "Environment")
+label("Main", "Namecall hook (silent aim / shoot-through-walls): " .. (hookOk and "INSTALLED" or "UNAVAILABLE")
+    .. "\nDrawing API (boxes, skeleton, radar, FOV circle): " .. (HAS_DRAWING and "AVAILABLE" or "MISSING - GUI fallback for name + tracer only")
+    .. "\nRelative mouse movement (Mouse aim mode): " .. (mouseMoveRel and "AVAILABLE" or "MISSING - CFrame mode only")
+    .. "\nclick API: " .. ((mouse1click or (mouse1press and mouse1release)) and "AVAILABLE" or "VirtualInputManager fallback"))
+section("Main", "Quick actions")
+button("Main", "Panic (all off)", "Turns every toggle off", panic)
+button("Main", "Rejoin server", "Teleports back into this server, falls back to any server", rejoin)
+
+-- ---- Combat -----------------------------------------------------------
+section("Combat", "Aim assist")
+toggle("Combat", "Aimbot", "aimbot", "Pulls the aim toward the best target while the activation condition holds")
+dropdown("Combat", "Aim Activation", "aimActivation", { "Hold RMB", "Hold LMB", "Hold Key", "Always" }, "When the aimbot is allowed to act")
+dropdown("Combat", "Aim Mode", "aimMode", { "Mouse", "CFrame" }, "Mouse = relative mouse movement, CFrame = rotates the camera")
+dropdown("Combat", "Aim Part", "aimPart", { "Head", "Torso", "HumanoidRootPart" })
+dropdown("Combat", "Target Priority", "aimPriority", { "Closest to crosshair", "Closest by distance", "Lowest health" })
+toggle("Combat", "Sticky Target", "stickyTarget", "Keeps the current target until it leaves the (widened) FOV")
+slider("Combat", "Aim FOV", "aimFOV", 20, 600, 0, "Radius in pixels around the crosshair / cursor")
+slider("Combat", "Aim Smoothness", "aimSmooth", 1, 50, 0, "Higher = slower, more human pull")
+slider("Combat", "Aim Range", "aimRange", 100, 3000, 0, "Maximum target distance in studs")
+slider("Combat", "Mouse Sensitivity Scale", "aimSens", 0.2, 3, 2, "Mouse mode only. Uncalibrated: tune against the game's own sensitivity")
+toggle("Combat", "Show FOV Circle", "showFOV", "Needs the Drawing API")
+section("Combat", "Targeting filters")
+toggle("Combat", "Team Check", "teamCheck", "Skips teammates (free-for-all is detected automatically)")
+toggle("Combat", "Wall Check", "wallCheck", "Only targets players with a clear line of sight")
+toggle("Combat", "Ignore Spawn Protection", "ignoreFF", "Skips players that have a ForceField")
+toggle("Combat", "Prediction", "prediction", "Leads the target by its velocity")
+slider("Combat", "Prediction Latency", "predLatency", 0, 0.5, 2, "Seconds of extra lead. Uncalibrated")
+slider("Combat", "Projectile Speed", "projSpeed", 0, 2000, 0, "Studs per second, 0 = hitscan. Uncalibrated: the game's real value is unknown")
+section("Combat", "Silent aim")
+toggle("Combat", "Silent Aim (LMB hold)", "silentAim", "Redirects the game's own weapon raycasts while LMB is held. Needs the namecall hook")
+dropdown("Combat", "Silent Part", "silentPart", { "Head", "Torso", "HumanoidRootPart" })
+slider("Combat", "Silent FOV", "silentFOV", 40, 600, 0)
+slider("Combat", "Silent Hit Chance", "silentHitChance", 1, 100, 0, "Percent of shots that get redirected")
+toggle("Combat", "Shoot Through Walls", "stw", "While LMB is held, weapon-like rays (start within 15 studs of the camera) only collide with enemy characters. Heuristic")
+section("Combat", "Triggerbot")
+toggle("Combat", "Triggerbot", "triggerbot", "Clicks for you when a target is found")
+dropdown("Combat", "Trigger Mode", "triggerMode", { "Crosshair", "FOV" }, "Crosshair = only when the cursor is exactly on an enemy, FOV = anything inside the aim FOV")
+slider("Combat", "Trigger Distance", "triggerDist", 50, 1500, 0)
+slider("Combat", "Trigger Delay", "triggerDelay", 0.02, 0.5, 2, "Minimum seconds between clicks")
+
+-- ---- Movement ---------------------------------------------------------
+section("Movement", "Movement")
+toggle("Movement", "Fly", "fly", "WASD + Space / Left Ctrl")
+slider("Movement", "Fly Speed", "flySpeed", 10, 300, 0)
+toggle("Movement", "Speed Hack", "speedHack", nil, nil, nil)
+slider("Movement", "Speed Value", "speedValue", 16, 200, 0)
+toggle("Movement", "Jump Power Hack", "jumpHack")
+slider("Movement", "Jump Power Value", "jumpValue", 50, 300, 0)
+toggle("Movement", "Noclip", "noclip")
+toggle("Movement", "Infinite Jump", "infJump")
+button("Movement", "Reset Movement", "Restores walk speed, jump power and removes fly helpers", function()
+    local hum = localHumanoid()
+    if hum then
+        hum.PlatformStand = false
+        if origWS[hum] then hum.WalkSpeed = origWS[hum] end
+        if origJump[hum] then hum.UseJumpPower = origJump[hum][1]; hum.JumpPower = origJump[hum][2] end
+    end
+    destroyFlyObjects()
+end)
+section("Movement", "Teleport")
+dropdown("Movement", "Teleport Type", "tpType", { "Instant", "Tween" })
+local tpNames = {}
+for _, pl in ipairs(Players:GetPlayers()) do
+    if pl ~= LocalPlayer then tpNames[#tpNames + 1] = pl.Name end
+end
+table.sort(tpNames)
+local tpTarget = nil
+if #tpNames > 0 then
+    add({ Type = "Dropdown", Name = "Teleport To", Tab = "Movement", Desc = "Players present when the hub loaded. Use the box below for anyone else", Options = tpNames, Default = "", Callback = function(v) tpTarget = v end })
+end
+local tpQuery = ""
+add({ Type = "Textbox", Name = "Teleport Target (type name)", Tab = "Movement", Placeholder = "name or display name", Callback = function(v) tpQuery = v end, FireOnLeave = true })
+button("Movement", "Teleport to Target", "Uses the typed name first, then the dropdown", function()
+    local plr = findPlayer(tpQuery) or (tpTarget and Players:FindFirstChild(tpTarget))
+    local _, msg = teleportToPlayer(plr)
+    Hub:Notify("Teleport", msg, 3)
+end)
+button("Movement", "Teleport to Nearest Enemy", nil, function()
+    local _, msg = teleportToPlayer(nearestEnemy())
+    Hub:Notify("Teleport", msg, 3)
+end)
+button("Movement", "Teleport to Next Player", "Cycles through all living players by name", function()
+    local _, msg = teleportToPlayer(nextPlayer())
+    Hub:Notify("Teleport", msg, 3)
+end)
+
+-- ---- Visuals ----------------------------------------------------------
+section("Visuals", "ESP")
+toggle("Visuals", "ESP Box", "espBox")
+dropdown("Visuals", "ESP Box Style", "espBoxStyle", { "Full", "Corners" })
+toggle("Visuals", "ESP Name", "espName")
+toggle("Visuals", "ESP Distance", "espDist")
+toggle("Visuals", "ESP Health Bar", "espHealth")
+toggle("Visuals", "ESP Tracer", "espTracer")
+dropdown("Visuals", "Tracer Origin", "espTracerOrigin", { "Bottom", "Center", "Mouse" })
+toggle("Visuals", "ESP Skeleton", "espSkeleton", "Needs the Drawing API")
+toggle("Visuals", "ESP Head Dot", "espHeadDot", "Needs the Drawing API")
+toggle("Visuals", "ESP Chams", "espChams", "Highlight outline through walls (nearest 30 players)", nil, hideChams)
+toggle("Visuals", "ESP Team Colors", "espTeamColor")
+toggle("Visuals", "ESP Visibility Color", "espVisCheck", "Green when the player is in line of sight")
+toggle("Visuals", "ESP Hide Teammates", "espHideTeam")
+toggle("Visuals", "Hide ESP Under Menu", "espHideUnderMenu")
+slider("Visuals", "ESP Max Distance", "espMaxDist", 100, 5000, 0)
+section("Visuals", "Radar")
+toggle("Visuals", "Radar", "espRadar", "Top-right radar, needs the Drawing API")
+slider("Visuals", "Radar Size", "radarSize", 80, 260, 0)
+slider("Visuals", "Radar Range", "radarRange", 50, 600, 0, "Studs from the center to the edge")
+section("Visuals", "World")
+toggle("Visuals", "Fullbright", "fullbright")
+toggle("Visuals", "No Fog", "noFog")
+toggle("Visuals", "Performance Boost", "perfBoost", nil, function() pcall(perfToggle, true) end, function() pcall(perfToggle, false) end)
+toggle("Visuals", "Field Of View Changer", "fovChanger")
+slider("Visuals", "Field Of View", "fovValue", 40, 120, 0)
+toggle("Visuals", "Unlock Camera Zoom", "unlockZoom", nil, function() setUnlockZoom(true) end, function() setUnlockZoom(false) end)
+
+-- ---- Character --------------------------------------------------------
+section("Character", "Character (client side, the server may ignore it)")
+toggle("Character", "Invulnerability (client)", "invulnerable")
+toggle("Character", "Invisible (client)", "invisible")
+toggle("Character", "Ghost Mode (client)", "ghost", "Invisible + invulnerable + no collision")
+section("Character", "Other")
+toggle("Character", "Anti AFK", "antiAfk")
+toggle("Character", "Auto Reconnect", "autoReconnect")
+toggle("Character", "Anti Ragdoll", "antiRagdoll")
+
+-- ---- Binds ------------------------------------------------------------
+section("Binds", "Hotkeys (defaults are unverified against the game's own binds, rebind freely)")
+keybind("Binds", "Aim Hold Key", "None", "Used when Aim Activation is Hold Key", function() end, setAimKey)
+keybind("Binds", "Bind: Aimbot", "None", nil, function() flip("Aimbot") end)
+keybind("Binds", "Bind: Fly", "G", nil, function() flip("Fly") end)
+keybind("Binds", "Bind: Noclip", "N", nil, function() flip("Noclip") end)
+keybind("Binds", "Bind: ESP Box", "None", nil, function() flip("ESP Box") end)
+keybind("Binds", "Bind: Panic", "End", "Turns everything off", panic)
+
+Hub:Build(Elements, { "Main", "Combat", "Movement", "Visuals", "Character", "Binds" })
+
+-- ============================================================
+-- Character lifecycle
+-- ============================================================
+local function onCharacter(char)
+    task.wait(0.3)
+    if not S.alive then return end
+    rebuildCharItems(char)
+    ragdoll.was = false
+    invulnFF = nil
+    fly.bv, fly.bg, fly.vel, fly.wasActive = nil, nil, Vector3.zero, false
+end
+Janitor:Add(LocalPlayer.CharacterAdded:Connect(onCharacter))
+if LocalPlayer.Character then task.spawn(onCharacter, LocalPlayer.Character) end
+
+-- ============================================================
+-- Destroy
+-- ============================================================
+local destroyed = false
+local origDestroy = Hub.Destroy
+function Hub:Destroy(instant)
+    if destroyed then return end
+    destroyed = true
+    S.alive = false
+    -- toggles are switched off by the library first, then every restore / disconnect runs here
+    pcall(origDestroy, self, instant)
+    destroyFlyObjects()
+    local hum = localHumanoid()
+    if hum then
+        hum.PlatformStand = false
+        if origWS[hum] then hum.WalkSpeed = origWS[hum]; origWS[hum] = nil end
+        if origJump[hum] then hum.UseJumpPower = origJump[hum][1]; hum.JumpPower = origJump[hum][2]; origJump[hum] = nil end
+        if ragdoll.was then
+            hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+        end
+    end
+    restoreKeys(INVIS_KEYS)
+    restoreKeys(NOCLIP_KEYS)
+    if invulnFF then invulnFF:Destroy(); invulnFF = nil end
+    Janitor:Clean()
+end
+
+print("[PrimeX] v2 loaded | hook=" .. (hookOk and "OK" or "UNAVAILABLE") .. " | drawing=" .. (HAS_DRAWING and "OK" or "MISSING")
+    .. " | mouse=" .. (mouseMoveRel and "OK" or "MISSING"))
