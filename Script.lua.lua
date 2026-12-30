@@ -1,7 +1,6 @@
 --[[
-    PRIMEX v5 | WindUI Edition (Universal Hub)
-    UI Library: WindUI (Footagesus/WindUI)
-    Toggle Key: RightShift (rebindable in Settings)
+    PRIMEX v5 | Universal Hub
+    Toggle Key: RightShift (rebindable in Configs)
 ]]
 
 if not game:IsLoaded() then
@@ -59,14 +58,133 @@ pcall(function()
     end
 end)
 
--- Clean up any previous PrimeX instance
 pcall(function()
     local old = rawget(GENV, "__PrimeXDestroy")
     if type(old) == "function" then old() end
 end)
 
--- Load WindUI
+-- ============================================================
+-- Embedded PrimeX Logo
+-- ============================================================
+local LOGO_B64 = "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"
+
+local function b64decode(s)
+    local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    local lookup = {}
+    for i = 1, 64 do lookup[string.byte(alphabet, i)] = i - 1 end
+    local out = {}
+    local len, i = #s, 1
+    while i <= len do
+        local a, b = lookup[string.byte(s, i)], lookup[string.byte(s, i + 1)]
+        local c, d = lookup[string.byte(s, i + 2)], lookup[string.byte(s, i + 3)]
+        if not a or not b then break end
+        local n = a * 262144 + b * 4096 + (c or 0) * 64 + (d or 0)
+        out[#out + 1] = string.char(math.floor(n / 65536) % 256)
+        if c then out[#out + 1] = string.char(math.floor(n / 256) % 256) end
+        if d then out[#out + 1] = string.char(n % 256) end
+        i += 4
+    end
+    return table.concat(out)
+end
+
+local LOGO_ASSET = nil
+pcall(function()
+    local getAsset = getcustomasset or getsynasset
+    if not (writefile and getAsset) then return end
+    if makefolder and isfolder and not isfolder("PrimeX") then makefolder("PrimeX") end
+    writefile("PrimeX/logo_v5.png", b64decode(LOGO_B64))
+    local a = getAsset("PrimeX/logo_v5.png")
+    if type(a) == "string" and a ~= "" then LOGO_ASSET = a end
+end)
+
+-- Load UI Library (no WindUI watermark/author shown)
 local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"))()
+
+-- ============================================================
+-- Game Detection (Non-blocking)
+-- ============================================================
+local NAME_PROFILES = {
+    { key = "rivals", label = "Rivals", genre = "FPS" },
+    { key = "hypershot", label = "Hypershot", genre = "FPS" },
+    { key = "voxel", label = "Voxel Wars", genre = "FPS" },
+    { key = "arsenal", label = "Arsenal", genre = "FPS" },
+    { key = "phantom forces", label = "Phantom Forces", genre = "FPS" },
+    { key = "bad business", label = "Bad Business", genre = "FPS" },
+    { key = "counter blox", label = "Counter Blox", genre = "FPS" },
+    { key = "blox strike", label = "Blox Strike", genre = "FPS" },
+    { key = "frontlines", label = "Frontlines", genre = "FPS" },
+    { key = "big paintball", label = "Big Paintball", genre = "FPS" },
+    { key = "strucid", label = "Strucid", genre = "TPS" },
+    { key = "criminality", label = "Criminality", genre = "TPS" },
+    { key = "da hood", label = "Da Hood", genre = "TPS" },
+}
+local PRESET_FOR_GENRE = { FPS = "Hitscan shooter", TPS = "Third-person shooter", PvE = "PvE (NPCs)" }
+
+local function matchProfile(name)
+    local lower = string.lower(name or "")
+    for _, p in ipairs(NAME_PROFILES) do
+        if string.find(lower, p.key, 1, true) then return p end
+    end
+    return nil
+end
+
+local function classifySignals(sig)
+    if sig.firstPerson or (sig.mouseLocked and sig.hasTools) then return "FPS" end
+    if sig.npcs >= 5 then return "PvE" end
+    if sig.hasTools then return "TPS" end
+    return "Generic"
+end
+
+local function runDetection()
+    local det = { placeId = game.PlaceId, gameId = game.GameId, name = "Unknown game", creator = "" }
+    local ok, info = pcall(function() return game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId) end)
+    if ok and type(info) == "table" then
+        det.name = tostring(info.Name or det.name)
+        det.creator = (type(info.Creator) == "table" and tostring(info.Creator.Name or "")) or ""
+    end
+    local sig = { players = #Players:GetPlayers(), firstPerson = false, mouseLocked = false, hasTools = false, teams = 0, npcs = 0, rig = "Unknown" }
+    local char = LP.Character
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        sig.rig = hum and (hum.RigType == Enum.HumanoidRigType.R15 and "R15" or "R6") or "Custom"
+        if char:FindFirstChildOfClass("Tool") then sig.hasTools = true end
+    end
+    pcall(function()
+        local bp = LP:FindFirstChildOfClass("Backpack")
+        if bp and #bp:GetChildren() > 0 then sig.hasTools = true end
+    end)
+    pcall(function()
+        if LP.CameraMode == Enum.CameraMode.LockFirstPerson then sig.firstPerson = true end
+        local head = char and char:FindFirstChild("Head")
+        if head and Camera and (Camera.CFrame.Position - head.Position).Magnitude < 1.6 then sig.firstPerson = true end
+        sig.mouseLocked = UIS.MouseBehavior == Enum.MouseBehavior.LockCenter
+    end)
+    pcall(function() sig.teams = #game:GetService("Teams"):GetChildren() end)
+    pcall(function()
+        local n = 0
+        for _, d in ipairs(Workspace:GetDescendants()) do
+            n += 1
+            if d:IsA("Humanoid") then
+                local m = d.Parent
+                if m and m ~= char and not Players:GetPlayerFromCharacter(m) then sig.npcs += 1 end
+            end
+            if n >= 4000 then break end
+        end
+    end)
+    det.sig = sig
+    local prof = matchProfile(det.name)
+    if prof then
+        det.genre, det.source, det.label = prof.genre, "name match", prof.label
+    else
+        det.genre, det.source = classifySignals(sig), "heuristic"
+    end
+    det.preset = PRESET_FOR_GENRE[det.genre]
+    det.summary = string.format("%s (%s / %s) | Rig: %s | Teams: %d | NPCs: %d | Players: %d",
+        det.label or det.name, det.genre, det.source, sig.rig, sig.teams, sig.npcs, sig.players)
+    return det
+end
+
+local Detect = { name = "Detecting...", genre = "Generic", source = "pending", summary = "Scanning game..." }
 
 -- ============================================================
 -- Janitor
@@ -96,16 +214,7 @@ end
 -- ============================================================
 -- Settings & Runtime State
 -- ============================================================
-local S = {
-    alive = true,
-    skipHook = false,
-    aimKey = "None",
-    calX = nil,
-    calY = nil,
-    fps = 60,
-    ping = 0,
-
-    -- Aimbot
+local D = {
     aimbot = false, aimMode = "CFrame", aimActivation = "Hold RMB", aimPart = "Auto",
     aimPriority = "Closest to crosshair", stickyTarget = true, targetNPCs = false,
     aimFOV = 160, aimRange = 1200, showFOV = true, fovAnchor = "Auto",
@@ -114,44 +223,48 @@ local S = {
     teamCheck = true, wallCheck = true, ignoreFF = true,
     prediction = true, predLatency = 0.04, projSpeed = 0,
 
-    -- Silent Aim
     silentAim = false, silentPart = "Head", silentFOV = 180, silentHitChance = 100,
     silentVisible = true, silentRay = true, silentCam = true, silentMouse = true, stw = false,
 
-    -- Trigger, Recoil, Hitbox
     triggerbot = false, triggerMode = "Crosshair", triggerHold = false, triggerDist = 500, triggerDelay = 0.06,
     rcs = false, rcsStrength = 70,
     hitbox = false, hitboxPart = "HumanoidRootPart", hitboxSize = 7,
 
-    -- Movement
     fly = false, flySpeed = 65,
     speedHack = false, speedValue = 36, speedMode = "WalkSpeed",
     jumpHack = false, jumpValue = 75,
     noclip = false, infJump = false, bhop = false, clickTP = false, tpType = "Instant",
 
-    -- Character
     invulnerable = false, invisible = false, ghost = false, antiRagdoll = false,
     antiAfk = true, autoReconnect = false,
 
-    -- Visuals
     espBox = false, espBoxStyle = "Corners", espBoxFill = false,
     espName = false, espTool = false, espDist = false, espHealth = false,
     espTracer = false, espTracerOrigin = "Bottom",
     espSkeleton = false, espHeadDot = false, espOffscreen = false,
     espChams = false, espTeamColor = false, espVisCheck = false, espHideTeam = false,
-    espMaxDist = 2500,
+    espHideUnderMenu = true, espMaxDist = 2500,
     espRadar = false, radarSize = 130, radarRange = 180,
-    crosshair = false, statsHud = true, watermark = true,
+    crosshair = false, statsHud = false,
     fullbright = false, noFog = false, perfBoost = false,
     fovChanger = false, fovValue = 90, unlockZoom = false,
     timeChanger = false, timeValue = 14, joinNotify = false,
 }
+
+local S = {}
+for k, v in pairs(D) do S[k] = v end
+S.alive = true
+S.skipHook = false
+S.aimKey = "E"
+S.calX, S.calY = nil, nil
+S.fps, S.ping = 60, 0
 
 local Inp = { lmb = false, rmb = false, focused = true, mdy = 0 }
 local Cache = { silentPart = nil, aimPart = nil, enemyChars = {}, enemyCharsAt = 0, hitRoll = true }
 local Sticky = {}
 local errAt = {}
 local Controls = {}
+local Binds = { Aimbot = "None", Silent = "None", Fly = "G", Noclip = "N", EspBox = "None", Panic = "End" }
 
 local function guarded(name, fn, ...)
     local ok, err = pcall(fn, ...)
@@ -246,7 +359,6 @@ local function aimCenter()
     return getCursorViewport()
 end
 
--- NPC Tracking
 local npcSet, npcConn, frameId = {}, nil, 0
 local function makeProxy(model)
     return {
@@ -453,9 +565,9 @@ local function pickTarget(partName, fov, maxDist, needLOS, stickyKey)
 end
 
 -- ============================================================
--- Input Tracking
+-- Input Tracking & Hotkeys
 -- ============================================================
-local clickTeleport, releaseHold
+local clickTeleport, releaseHold, panicAll
 local aimKeyCode, aimToggled = nil, false
 
 local function setAimKey(name)
@@ -465,6 +577,12 @@ local function setAimKey(name)
         local ok, kc = pcall(function() return Enum.KeyCode[name] end)
         if ok then aimKeyCode = kc end
     end
+end
+setAimKey(S.aimKey)
+
+local function flipFlag(flag)
+    local c = Controls[flag]
+    if c and c.Set then pcall(function() c:Set(not S[flag]) end) end
 end
 
 Janitor:Add(UIS.InputBegan:Connect(function(input, gp)
@@ -476,9 +594,16 @@ Janitor:Add(UIS.InputBegan:Connect(function(input, gp)
     elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
         Inp.rmb = true
     elseif input.UserInputType == Enum.UserInputType.Keyboard then
+        local kn = input.KeyCode.Name
         if S.aimActivation == "Toggle Key" and aimKeyCode and input.KeyCode == aimKeyCode then
             aimToggled = not aimToggled
         end
+        if Binds.Aimbot ~= "None" and kn == Binds.Aimbot then flipFlag("aimbot") end
+        if Binds.Silent ~= "None" and kn == Binds.Silent then flipFlag("silentAim") end
+        if Binds.Fly ~= "None" and kn == Binds.Fly then flipFlag("fly") end
+        if Binds.Noclip ~= "None" and kn == Binds.Noclip then flipFlag("noclip") end
+        if Binds.EspBox ~= "None" and kn == Binds.EspBox then flipFlag("espBox") end
+        if Binds.Panic ~= "None" and kn == Binds.Panic and panicAll then panicAll() end
     end
 end))
 Janitor:Add(UIS.InputEnded:Connect(function(input)
@@ -829,11 +954,25 @@ local function calibrateMouse()
     return true, string.format("Calibrated: %.5f / %.5f rad/unit", cx, cy)
 end
 
+local function maybeAutoCalibrate(now)
+    if cal.busy or not S.autoCal or S.calX or not mouseMoveRel then return end
+    if S.aimMode ~= "Mouse" and S.aimMode ~= "Hybrid" then return end
+    if UIS.MouseBehavior ~= Enum.MouseBehavior.LockCenter then return end
+    if cal.tries >= 3 or now - cal.lastTry < 5 then return end
+    cal.busy, cal.tries, cal.lastTry = true, cal.tries + 1, now
+    task.spawn(function()
+        local ok, msg = calibrateMouse()
+        cal.busy = false
+        if S.alive and ok and WindUI then WindUI:Notify({ Title = "Mouse Calibrated", Content = msg, Duration = 3 }) end
+    end)
+end
+
 local function aimStep(dt)
     if not S.aimbot or not aimActive() then
         Cache.aimPart = nil; Sticky.aim = nil; resetAim(); return
     end
     if cal.busy then return end
+    maybeAutoCalibrate(os.clock())
     local part = pickTarget(S.aimPart, S.aimFOV, S.aimRange, S.wallCheck, "aim")
     Cache.aimPart = part
     if not part then resetAim(); return end
@@ -1124,7 +1263,6 @@ clickTeleport = function()
     if ok and hit then r.CFrame = CFrame.new(hit.Position + Vector3.new(0, 3, 0)); r.AssemblyLinearVelocity = Vector3.zero end
 end
 
--- World: Lighting, Camera, Zoom, Perf
 local lightingStep, cameraStep, setUnlockZoom, perfToggle
 do
     local lightGroups = {}
@@ -1495,11 +1633,10 @@ local function hudStep()
             if ln then ln.From = c0 + Vector2.new(sg[1], sg[2]) * 4; ln.To = c0 + Vector2.new(sg[1], sg[2]) * 12 end
         end
     end
-    if S.statsHud or S.watermark then
+    if S.statsHud then
         local t = use(hud, "stats", "Text", { Size = 13, Outline = true, OutlineColor = COL_BLACK, Color = COL_WHITE, ZIndex = 4 })
         if t then
-            local prefix = S.watermark and "PRIMEX v5  |  " or ""
-            t.Text = prefix .. string.format("FPS %d  |  Ping %d ms", math.floor(S.fps + 0.5), math.floor(S.ping + 0.5))
+            t.Text = string.format("FPS %d  |  Ping %d ms", math.floor(S.fps + 0.5), math.floor(S.ping + 0.5))
             t.Position = Vector2.new(12, 10)
         end
     end
@@ -1591,6 +1728,18 @@ local function nearestEnemy()
     return best
 end
 
+local cycleIndex = 0
+local function nextPlayer()
+    local list = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP and getRig(p) then list[#list + 1] = p end
+    end
+    if #list == 0 then return nil end
+    table.sort(list, function(a, b) return a.Name < b.Name end)
+    cycleIndex = cycleIndex % #list + 1
+    return list[cycleIndex]
+end
+
 local function stopSpectate() local hum = localHumanoid(); if hum then Camera.CameraSubject = hum end end
 local function spectatePlayer(plr)
     if not plr then return false, "Select a player first" end
@@ -1653,7 +1802,7 @@ local function onFrame()
     if not Camera then return end
     frameId += 1
     if dt > 0 then S.fps = S.fps + (1 / dt - S.fps) * math.min(1, dt * 2.5) end
-    if S.statsHud or S.watermark then updatePing(now) end
+    if S.statsHud then updatePing(now) end
     guarded("targets", updateTargets, now)
     guarded("aim", aimStep, dt)
     guarded("rcs", rcsStep)
@@ -1685,17 +1834,19 @@ Janitor:Add(RunService.Heartbeat:Connect(onHeartbeat))
 Janitor:Add(RunService.Stepped:Connect(function() if S.alive then guarded("collision", collisionStep) end end))
 
 -- ============================================================
--- WindUI Window & Tabs
+-- PrimeX Window & Tabs (Custom Logo, Zero Watermark)
 -- ============================================================
 local Window = WindUI:CreateWindow({
-    Title = "PRIMEX v5",
-    Author = "PrimeExecutor Universal Suite",
+    Title = "PRIMEX",
+    Author = "Universal Hub v5.0",
     Folder = "PrimeX_v5",
-    Icon = "solar:shield-star-bold-duotone",
+    Icon = LOGO_ASSET or "shield",
+    IconSize = 24,
     NewElements = true,
     HideSearchBar = false,
     OpenButton = {
-        Title = "Open PrimeX v5",
+        Title = "PrimeX",
+        Icon = LOGO_ASSET or "shield",
         CornerRadius = UDim.new(1, 0),
         StrokeThickness = 2,
         Enabled = true,
@@ -1712,23 +1863,18 @@ local Window = WindUI:CreateWindow({
 Window:Tag({ Title = "v5.0", Icon = "zap", Color = Color3.fromHex("#18181D"), Border = true })
 Window:SetToggleKey(Enum.KeyCode.RightShift)
 
-local MainTab = Window:Tab({ Title = "Overview", Icon = "home" })
+local MainTab = Window:Tab({ Title = "Main", Icon = "home" })
 local CombatTab = Window:Tab({ Title = "Combat", Icon = "crosshair" })
 local VisualsTab = Window:Tab({ Title = "Visuals", Icon = "eye" })
 local MovementTab = Window:Tab({ Title = "Movement", Icon = "wind" })
+local CharacterTab = Window:Tab({ Title = "Character", Icon = "user" })
 local MiscTab = Window:Tab({ Title = "Misc", Icon = "sliders" })
-local ConfigTab = Window:Tab({ Title = "Configs", Icon = "save" })
+local BindsTab = Window:Tab({ Title = "Binds & Config", Icon = "keyboard" })
 
 local function addToggle(tab, flag, title, desc, key, cb)
     local ctrl = tab:Toggle({
-        Flag = flag,
-        Title = title,
-        Desc = desc,
-        Value = S[key],
-        Callback = function(v)
-            S[key] = v
-            if cb then cb(v) end
-        end,
+        Flag = flag, Title = title, Desc = desc, Value = S[key],
+        Callback = function(v) S[key] = v; if cb then cb(v) end end,
     })
     Controls[flag] = ctrl
     return ctrl
@@ -1736,15 +1882,9 @@ end
 
 local function addSlider(tab, flag, title, desc, key, min, max, step, cb)
     local ctrl = tab:Slider({
-        Flag = flag,
-        Title = title,
-        Desc = desc,
-        Step = step or 1,
+        Flag = flag, Title = title, Desc = desc, Step = step or 1,
         Value = { Min = min, Max = max, Default = S[key] },
-        Callback = function(v)
-            S[key] = v
-            if cb then cb(v) end
-        end,
+        Callback = function(v) S[key] = v; if cb then cb(v) end end,
     })
     Controls[flag] = ctrl
     return ctrl
@@ -1752,72 +1892,110 @@ end
 
 local function addDropdown(tab, flag, title, desc, key, values, cb)
     local ctrl = tab:Dropdown({
-        Flag = flag,
-        Title = title,
-        Desc = desc,
-        Values = values,
-        Value = S[key],
-        Callback = function(v)
-            S[key] = v
-            if cb then cb(v) end
-        end,
+        Flag = flag, Title = title, Desc = desc, Values = values, Value = S[key],
+        Callback = function(v) S[key] = v; if cb then cb(v) end end,
     })
     Controls[flag] = ctrl
     return ctrl
 end
 
-local function panicAll()
-    for _, c in pairs(Controls) do
-        if c and c.Set and type(c.Value) == "boolean" then
-            pcall(function() c:Set(false) end)
-        end
+panicAll = function()
+    for flag, c in pairs(Controls) do
+        if c and c.Set and type(D[flag]) == "boolean" then pcall(function() c:Set(false) end) end
     end
-    WindUI:Notify({ Title = "PrimeX v5", Content = "All features disabled.", Duration = 2.5 })
+    WindUI:Notify({ Title = "PrimeX", Content = "All features switched off.", Duration = 2.5 })
 end
 
--- Overview Tab
-MainTab:Section({ Title = "Environment" })
-MainTab:Button({ Title = "Panic (All Off)", Desc = "Instantly disables all active toggles", Icon = "shield-off", Callback = panicAll })
-MainTab:Button({ Title = "Rejoin Server", Desc = "Reconnect to the current server", Icon = "rotate-ccw", Callback = rejoin })
-MainTab:Button({ Title = "Server Hop", Desc = "Join a different public server", Icon = "shuffle", Callback = function()
+-- Main Tab
+MainTab:Section({ Title = "PrimeX v5 â€” Universal" })
+MainTab:Button({ Title = "Re-detect Game", Desc = "Scans game genre, rig, teams & NPCs", Icon = "radar", Callback = function()
+    task.spawn(function()
+        Detect = runDetection()
+        WindUI:Notify({ Title = "Detected Game", Content = Detect.summary, Duration = 4 })
+    end)
+end })
+MainTab:Button({ Title = "Environment Status", Desc = "Shows hook, Drawing API, and mousemoverel availability", Icon = "cpu", Callback = function()
+    WindUI:Notify({
+        Title = "Environment",
+        Content = "Hooks: " .. (HOOK_CAPABLE and "OK" or "NO")
+            .. " | Drawing: " .. (HAS_DRAWING and "OK" or "NO")
+            .. " | MouseRel: " .. (mouseMoveRel and "OK" or "NO"),
+        Duration = 4,
+    })
+end })
+MainTab:Section({ Title = "Quick Actions" })
+MainTab:Button({ Title = "Panic (All Off)", Desc = "Instantly turns every toggle off", Icon = "shield-off", Callback = panicAll })
+MainTab:Button({ Title = "Rejoin Server", Desc = "Teleports back into this server", Icon = "rotate-ccw", Callback = rejoin })
+MainTab:Button({ Title = "Server Hop", Desc = "Joins another public server", Icon = "shuffle", Callback = function()
     task.spawn(function() local _, msg = serverHop(); WindUI:Notify({ Title = "Server Hop", Content = msg, Duration = 3 }) end)
 end })
 
 -- Combat Tab
+local PRESETS = {
+    ["Competitive (Strong)"] = { aimMode = "CFrame", aimFOV = 180, aimSmooth = 3, aimSmoothMode = "Adaptive", aimTrack = 0.95, prediction = true, aimPart = "Head", wallCheck = true, stickyTarget = true },
+    ["Rage / Instant"] = { aimMode = "CFrame", aimFOV = 360, aimSmooth = 1, aimSmoothMode = "Snap", aimTrack = 1.0, prediction = true, aimPart = "Head", wallCheck = false, stickyTarget = true },
+    ["Hitscan shooter"] = { aimMode = "CFrame", aimFOV = 110, aimSmooth = 6, aimSmoothMode = "Exponential", aimPart = "Auto", wallCheck = true, prediction = false, projSpeed = 0, aimActivation = "Hold RMB", silentFOV = 120, triggerMode = "Crosshair" },
+    ["Projectile shooter"] = { aimMode = "CFrame", aimFOV = 140, aimSmooth = 8, prediction = true, projSpeed = 300, predLatency = 0.08, aimPart = "Torso", wallCheck = true },
+    ["Third-person shooter"] = { aimMode = "CFrame", aimActivation = "Hold RMB", aimPart = "Torso", aimFOV = 180, aimSmooth = 6, prediction = true, predLatency = 0.06, silentMouse = true, silentRay = true, silentCam = true, triggerMode = "FOV" },
+    ["Arena / melee"] = { aimMode = "CFrame", aimFOV = 220, aimSmooth = 4, aimPart = "Torso", aimRange = 120, prediction = false, triggerMode = "FOV", triggerDist = 15 },
+    ["PvE (NPCs)"] = { targetNPCs = true, teamCheck = false, aimFOV = 170, aimPart = "Torso", aimRange = 400, aimSmooth = 5, wallCheck = true },
+    ["Legit (subtle)"] = { aimMode = "Hybrid", aimFOV = 75, aimSmooth = 16, aimSmoothMode = "Spring", aimHuman = 30, aimMaxSpeed = 200, aimPart = "Auto", wallCheck = true },
+}
+local function applyPreset(name)
+    local p = PRESETS[name]; if not p then return end
+    for flag, val in pairs(p) do
+        local c = Controls[flag]
+        if c and c.Set then pcall(function() c:Set(val) end) else S[flag] = val end
+    end
+    WindUI:Notify({ Title = "Preset Applied", Content = name, Duration = 2.5 })
+end
+
+CombatTab:Section({ Title = "Preset" })
+CombatTab:Dropdown({
+    Title = "Game Preset", Desc = "Quick combat tuning presets",
+    Values = { "Custom", "Competitive (Strong)", "Rage / Instant", "Hitscan shooter", "Projectile shooter", "Third-person shooter", "Arena / melee", "PvE (NPCs)", "Legit (subtle)" },
+    Value = "Custom", Callback = applyPreset,
+})
+
 CombatTab:Section({ Title = "Aimbot" })
 addToggle(CombatTab, "aimbot", "Aimbot", "Locks onto the best target", "aimbot")
 addDropdown(CombatTab, "aimActivation", "Aim Activation", nil, "aimActivation", { "Hold RMB", "Hold LMB", "Hold Key", "Toggle Key", "Always" })
 addDropdown(CombatTab, "aimMode", "Aim Mode", "CFrame = angle lock, Hybrid = Mouse when locked", "aimMode", { "CFrame", "Hybrid", "Mouse" })
 addDropdown(CombatTab, "aimPart", "Aim Part", nil, "aimPart", { "Auto", "Head", "Torso", "HumanoidRootPart", "Nearest" })
 addDropdown(CombatTab, "aimPriority", "Target Priority", nil, "aimPriority", { "Closest to crosshair", "Closest by distance", "Lowest health" })
+addDropdown(CombatTab, "fovAnchor", "FOV Anchor", nil, "fovAnchor", { "Auto", "Center", "Cursor" })
 addToggle(CombatTab, "stickyTarget", "Sticky Target", "Keep lock until target leaves widened FOV", "stickyTarget")
 addToggle(CombatTab, "targetNPCs", "Target NPCs", nil, "targetNPCs", setNPCTracking)
 addSlider(CombatTab, "aimFOV", "Aim FOV", "Radius in pixels", "aimFOV", 20, 720, 5)
 addSlider(CombatTab, "aimRange", "Aim Range", "Max distance in studs", "aimRange", 100, 3000, 50)
 addToggle(CombatTab, "showFOV", "Show FOV & Snapline", nil, "showFOV")
 
-CombatTab:Section({ Title = "Smoothing & Prediction" })
+CombatTab:Section({ Title = "Smoothing & Filters" })
 addDropdown(CombatTab, "aimSmoothMode", "Smoothing Style", nil, "aimSmoothMode", { "Adaptive", "Snap", "Exponential", "Spring", "Linear" })
-addSlider(CombatTab, "aimSmooth", "Aim Smoothness", "1 = instant lock", "aimSmooth", 1, 40, 1)
+addSlider(CombatTab, "aimSmooth", "Aim Smoothness", "1 = instant lock", "aimSmooth", 1, 50, 1)
 addSlider(CombatTab, "aimTrack", "Aim Tracking", "Velocity feed-forward", "aimTrack", 0, 1, 0.05)
 addSlider(CombatTab, "aimFilter", "Target Smoothing", nil, "aimFilter", 0, 60, 1)
 addSlider(CombatTab, "aimMaxSpeed", "Max Aim Speed (deg/s)", "0 = uncapped", "aimMaxSpeed", 0, 1440, 20)
-addToggle(CombatTab, "teamCheck", "Team Check", nil, "teamCheck")
-addToggle(CombatTab, "wallCheck", "Wall Check", nil, "wallCheck")
-addToggle(CombatTab, "ignoreFF", "Ignore ForceField", nil, "ignoreFF")
-addToggle(CombatTab, "prediction", "Velocity Prediction", nil, "prediction")
-addSlider(CombatTab, "predLatency", "Prediction Latency", nil, "predLatency", 0, 0.3, 0.01)
-addSlider(CombatTab, "projSpeed", "Projectile Speed", "0 = hitscan", "projSpeed", 0, 2000, 25)
+addSlider(CombatTab, "aimDeadzone", "Aim Deadzone (deg)", nil, "aimDeadzone", 0, 2, 0.05)
+addSlider(CombatTab, "aimHuman", "Humanization", nil, "aimHuman", 0, 100, 5)
+addToggle(CombatTab, "autoCal", "Auto Calibrate Mouse", nil, "autoCal")
+addSlider(CombatTab, "aimSens", "Mouse Sensitivity Scale", nil, "aimSens", 0.2, 3, 0.05)
 CombatTab:Button({ Title = "Calibrate Mouse", Desc = "Lock cursor first before pressing", Icon = "mouse-pointer", Callback = function()
     task.spawn(function() local ok, msg = calibrateMouse(); WindUI:Notify({ Title = ok and "Calibrated" or "Failed", Content = msg, Duration = 3 }) end)
 end })
+addToggle(CombatTab, "teamCheck", "Team Check", nil, "teamCheck")
+addToggle(CombatTab, "wallCheck", "Wall Check", nil, "wallCheck")
+addToggle(CombatTab, "ignoreFF", "Ignore Spawn Protection", nil, "ignoreFF")
+addToggle(CombatTab, "prediction", "Velocity Prediction", nil, "prediction")
+addSlider(CombatTab, "predLatency", "Prediction Latency", nil, "predLatency", 0, 0.5, 0.01)
+addSlider(CombatTab, "projSpeed", "Projectile Speed", "0 = hitscan", "projSpeed", 0, 2000, 25)
 
-CombatTab:Section({ Title = "Silent Aim & Shot Redirect" })
-addToggle(CombatTab, "silentAim", "Silent Aim", "Redirects weapon raycasts, camera rays, and Mouse.Hit", "silentAim", function(v) if v then ensureHooks() end end)
+CombatTab:Section({ Title = "Silent Aim" })
+addToggle(CombatTab, "silentAim", "Silent Aim (LMB Hold)", "Redirects weapon raycasts, camera rays, and Mouse.Hit", "silentAim", function(v) if v then ensureHooks() end end)
 addToggle(CombatTab, "silentVisible", "Silent: Visible Only", nil, "silentVisible")
 addToggle(CombatTab, "silentRay", "Silent: Raycast", nil, "silentRay")
-addToggle(CombatTab, "silentCam", "Silent: Camera Rays", nil, "silentCam")
 addToggle(CombatTab, "silentMouse", "Silent: Mouse.Hit", nil, "silentMouse", function(v) if v then ensureHooks() end end)
+addToggle(CombatTab, "silentCam", "Silent: Camera Rays", nil, "silentCam")
 addDropdown(CombatTab, "silentPart", "Silent Part", nil, "silentPart", { "Head", "Torso", "HumanoidRootPart", "Auto", "Nearest" })
 addSlider(CombatTab, "silentFOV", "Silent FOV", nil, "silentFOV", 40, 720, 5)
 addSlider(CombatTab, "silentHitChance", "Silent Hit Chance (%)", nil, "silentHitChance", 1, 100, 1)
@@ -1827,48 +2005,48 @@ CombatTab:Section({ Title = "Triggerbot, Recoil & Hitbox" })
 addToggle(CombatTab, "triggerbot", "Triggerbot", nil, "triggerbot")
 addDropdown(CombatTab, "triggerMode", "Trigger Mode", nil, "triggerMode", { "Crosshair", "FOV" })
 addToggle(CombatTab, "triggerHold", "Trigger Hold Fire", nil, "triggerHold")
-addSlider(CombatTab, "triggerDist", "Trigger Distance", nil, "triggerDist", 10, 1500, 10)
-addSlider(CombatTab, "triggerDelay", "Trigger Delay (s)", nil, "triggerDelay", 0.01, 0.4, 0.01)
-addToggle(CombatTab, "rcs", "Recoil Control", nil, "rcs")
+addSlider(CombatTab, "triggerDist", "Trigger Distance", nil, "triggerDist", 5, 1500, 10)
+addSlider(CombatTab, "triggerDelay", "Trigger Delay (s)", nil, "triggerDelay", 0.01, 0.5, 0.01)
+addToggle(CombatTab, "rcs", "Recoil Compensation", nil, "rcs")
 addSlider(CombatTab, "rcsStrength", "Recoil Strength (%)", nil, "rcsStrength", 10, 100, 5)
 addToggle(CombatTab, "hitbox", "Hitbox Expander", nil, "hitbox")
 addDropdown(CombatTab, "hitboxPart", "Hitbox Part", nil, "hitboxPart", { "HumanoidRootPart", "Head" })
-addSlider(CombatTab, "hitboxSize", "Hitbox Size", nil, "hitboxSize", 2, 25, 1)
+addSlider(CombatTab, "hitboxSize", "Hitbox Size", nil, "hitboxSize", 2, 30, 1)
 
 -- Visuals Tab
-VisualsTab:Section({ Title = "Bounding-Box ESP" })
+VisualsTab:Section({ Title = "ESP" })
 addToggle(VisualsTab, "espBox", "ESP Box", nil, "espBox")
-addDropdown(VisualsTab, "espBoxStyle", "Box Style", nil, "espBoxStyle", { "Corners", "Full" })
-addToggle(VisualsTab, "espBoxFill", "Box Fill", nil, "espBoxFill")
+addDropdown(VisualsTab, "espBoxStyle", "ESP Box Style", nil, "espBoxStyle", { "Corners", "Full" })
+addToggle(VisualsTab, "espBoxFill", "ESP Box Fill", nil, "espBoxFill")
 addToggle(VisualsTab, "espName", "ESP Name", nil, "espName")
-addToggle(VisualsTab, "espTool", "ESP Held Tool", nil, "espTool")
+addToggle(VisualsTab, "espTool", "ESP Held Item", nil, "espTool")
 addToggle(VisualsTab, "espDist", "ESP Distance", nil, "espDist")
 addToggle(VisualsTab, "espHealth", "ESP Health Bar", nil, "espHealth")
 addToggle(VisualsTab, "espTracer", "ESP Tracer", nil, "espTracer")
 addDropdown(VisualsTab, "espTracerOrigin", "Tracer Origin", nil, "espTracerOrigin", { "Bottom", "Center", "Mouse" })
 addToggle(VisualsTab, "espSkeleton", "ESP Skeleton", nil, "espSkeleton")
 addToggle(VisualsTab, "espHeadDot", "ESP Head Dot", nil, "espHeadDot")
-addToggle(VisualsTab, "espOffscreen", "Offscreen Arrows", nil, "espOffscreen")
+addToggle(VisualsTab, "espOffscreen", "Off-screen Arrows", nil, "espOffscreen")
 addToggle(VisualsTab, "espChams", "ESP Chams", nil, "espChams", function(v) if not v then hideChams() end end)
-addToggle(VisualsTab, "espTeamColor", "Team Colors", nil, "espTeamColor")
-addToggle(VisualsTab, "espVisCheck", "Visibility Color", nil, "espVisCheck")
-addToggle(VisualsTab, "espHideTeam", "Hide Teammates", nil, "espHideTeam")
+addToggle(VisualsTab, "espTeamColor", "ESP Team Colors", nil, "espTeamColor")
+addToggle(VisualsTab, "espVisCheck", "ESP Visibility Color", nil, "espVisCheck")
+addToggle(VisualsTab, "espHideTeam", "ESP Hide Teammates", nil, "espHideTeam")
 addSlider(VisualsTab, "espMaxDist", "ESP Max Distance", nil, "espMaxDist", 100, 5000, 50)
 
-VisualsTab:Section({ Title = "HUD & World" })
+VisualsTab:Section({ Title = "Radar & World" })
 addToggle(VisualsTab, "espRadar", "Radar", nil, "espRadar")
-addSlider(VisualsTab, "radarSize", "Radar Size", nil, "radarSize", 80, 240, 5)
+addSlider(VisualsTab, "radarSize", "Radar Size", nil, "radarSize", 80, 260, 5)
 addSlider(VisualsTab, "radarRange", "Radar Range", nil, "radarRange", 50, 600, 10)
 addToggle(VisualsTab, "crosshair", "Custom Crosshair", nil, "crosshair")
-addToggle(VisualsTab, "watermark", "Watermark & Stats", nil, "watermark")
-addToggle(VisualsTab, "fullbright", "Fullbright", nil, "fullbright")
-addToggle(VisualsTab, "noFog", "No Fog", nil, "noFog")
+addToggle(VisualsTab, "statsHud", "FPS / Ping Display", nil, "statsHud")
 addToggle(VisualsTab, "timeChanger", "Time Changer", nil, "timeChanger")
 addSlider(VisualsTab, "timeValue", "Time Of Day", nil, "timeValue", 0, 24, 0.5)
-addToggle(VisualsTab, "fovChanger", "FOV Changer", nil, "fovChanger")
+addToggle(VisualsTab, "fullbright", "Fullbright", nil, "fullbright")
+addToggle(VisualsTab, "noFog", "No Fog", nil, "noFog")
+addToggle(VisualsTab, "perfBoost", "Performance Boost", nil, "perfBoost", perfToggle)
+addToggle(VisualsTab, "fovChanger", "Field Of View Changer", nil, "fovChanger")
 addSlider(VisualsTab, "fovValue", "Field Of View", nil, "fovValue", 40, 120, 1)
 addToggle(VisualsTab, "unlockZoom", "Unlock Camera Zoom", nil, "unlockZoom", setUnlockZoom)
-addToggle(VisualsTab, "perfBoost", "Performance Boost", nil, "perfBoost", perfToggle)
 
 -- Movement Tab
 MovementTab:Section({ Title = "Movement" })
@@ -1878,69 +2056,103 @@ addToggle(MovementTab, "speedHack", "Speed Hack", nil, "speedHack")
 addDropdown(MovementTab, "speedMode", "Speed Mode", nil, "speedMode", { "WalkSpeed", "CFrame" })
 addSlider(MovementTab, "speedValue", "Speed Value", nil, "speedValue", 16, 220, 2)
 addToggle(MovementTab, "jumpHack", "Jump Power Hack", nil, "jumpHack")
-addSlider(MovementTab, "jumpValue", "Jump Power", nil, "jumpValue", 50, 300, 5)
+addSlider(MovementTab, "jumpValue", "Jump Power Value", nil, "jumpValue", 50, 300, 5)
 addToggle(MovementTab, "noclip", "Noclip", nil, "noclip")
 addToggle(MovementTab, "infJump", "Infinite Jump", nil, "infJump")
 addToggle(MovementTab, "bhop", "Bunny Hop", nil, "bhop")
 addToggle(MovementTab, "clickTP", "Click Teleport (Ctrl + LMB)", nil, "clickTP")
+MovementTab:Button({ Title = "Reset Movement", Desc = "Restores WalkSpeed, JumpPower, and removes fly objects", Icon = "refresh-cw", Callback = function()
+    local hum = localHumanoid()
+    if hum then
+        hum.PlatformStand = false
+        if origWS[hum] then hum.WalkSpeed = origWS[hum]; origWS[hum] = nil end
+        if origJump[hum] then hum.UseJumpPower = origJump[hum][1]; hum.JumpPower = origJump[hum][2]; origJump[hum] = nil end
+    end
+    destroyFlyObjects()
+end })
 
-MovementTab:Section({ Title = "Player Teleport" })
+MovementTab:Section({ Title = "Teleport" })
 addDropdown(MovementTab, "tpType", "Teleport Type", nil, "tpType", { "Instant", "Tween" })
-local tpQuery = ""
-MovementTab:Input({ Title = "Target Player", Placeholder = "name or display name", Callback = function(v) tpQuery = v end })
-MovementTab:Button({ Title = "Teleport to Player", Icon = "navigation", Callback = function()
-    local _, msg = teleportToPlayer(findPlayer(tpQuery))
+local function getPlayerNames()
+    local list = {}
+    for _, pl in ipairs(Players:GetPlayers()) do if pl ~= LP then list[#list + 1] = pl.Name end end
+    table.sort(list)
+    return list
+end
+local tpTarget, tpQuery = nil, ""
+local tpDrop = MovementTab:Dropdown({ Title = "Teleport To", Values = getPlayerNames(), Callback = function(v) tpTarget = v end })
+MovementTab:Button({ Title = "Refresh Player List", Icon = "users", Callback = function()
+    if tpDrop and tpDrop.Refresh then pcall(function() tpDrop:Refresh(getPlayerNames()) end) end
+end })
+MovementTab:Input({ Title = "Teleport Target (type name)", Placeholder = "name or display name", Callback = function(v) tpQuery = v end })
+MovementTab:Button({ Title = "Teleport to Target", Icon = "navigation", Callback = function()
+    local plr = findPlayer(tpQuery) or (tpTarget and Players:FindFirstChild(tpTarget))
+    local _, msg = teleportToPlayer(plr)
     WindUI:Notify({ Title = "Teleport", Content = msg, Duration = 3 })
 end })
 MovementTab:Button({ Title = "Teleport to Nearest Enemy", Icon = "target", Callback = function()
     local _, msg = teleportToPlayer(nearestEnemy())
     WindUI:Notify({ Title = "Teleport", Content = msg, Duration = 3 })
 end })
+MovementTab:Button({ Title = "Teleport to Next Player", Icon = "skip-forward", Callback = function()
+    local _, msg = teleportToPlayer(nextPlayer())
+    WindUI:Notify({ Title = "Teleport", Content = msg, Duration = 3 })
+end })
+
+-- Character Tab
+CharacterTab:Section({ Title = "Character (Client Side)" })
+addToggle(CharacterTab, "invulnerable", "Invulnerability (Client)", nil, "invulnerable")
+addToggle(CharacterTab, "invisible", "Invisible (Client)", nil, "invisible")
+addToggle(CharacterTab, "ghost", "Ghost Mode (Client)", nil, "ghost")
+CharacterTab:Section({ Title = "Protection" })
+addToggle(CharacterTab, "antiAfk", "Anti AFK", nil, "antiAfk")
+addToggle(CharacterTab, "autoReconnect", "Auto Reconnect", nil, "autoReconnect")
+addToggle(CharacterTab, "antiRagdoll", "Anti Ragdoll", nil, "antiRagdoll")
 
 -- Misc Tab
-MiscTab:Section({ Title = "Character & Protection" })
-addToggle(MiscTab, "invulnerable", "Invulnerability (Client)", nil, "invulnerable")
-addToggle(MiscTab, "invisible", "Invisible (Client)", nil, "invisible")
-addToggle(MiscTab, "ghost", "Ghost Mode (Client)", nil, "ghost")
-addToggle(MiscTab, "antiRagdoll", "Anti Ragdoll", nil, "antiRagdoll")
-addToggle(MiscTab, "antiAfk", "Anti AFK", nil, "antiAfk")
-addToggle(MiscTab, "autoReconnect", "Auto Reconnect", nil, "autoReconnect")
+MiscTab:Section({ Title = "Game & Settings" })
+MiscTab:Button({ Title = "Reset All Settings", Desc = "Resets every toggle, slider, and dropdown to defaults", Icon = "trash-2", Callback = function()
+    panicAll()
+    for flag, c in pairs(Controls) do
+        if c and c.Set and D[flag] ~= nil then pcall(function() c:Set(D[flag]) end) end
+    end
+    S.calX, S.calY = nil, nil
+    WindUI:Notify({ Title = "PrimeX", Content = "Settings reset to defaults.", Duration = 3 })
+end })
+MiscTab:Section({ Title = "Notifications" })
 addToggle(MiscTab, "joinNotify", "Join / Leave Alerts", nil, "joinNotify")
-
 MiscTab:Section({ Title = "Spectate" })
 local specQuery = ""
-MiscTab:Input({ Title = "Spectate Target", Placeholder = "name or display name", Callback = function(v) specQuery = v end })
-MiscTab:Button({ Title = "Spectate Player", Icon = "eye", Callback = function()
+MiscTab:Input({ Title = "Spectate Target (type name)", Placeholder = "name or display name", Callback = function(v) specQuery = v end })
+MiscTab:Button({ Title = "Spectate Target", Icon = "eye", Callback = function()
     local _, msg = spectatePlayer(findPlayer(specQuery))
     WindUI:Notify({ Title = "Spectate", Content = msg, Duration = 3 })
 end })
 MiscTab:Button({ Title = "Stop Spectating", Icon = "eye-off", Callback = stopSpectate })
 
--- Configs & Keybinds Tab
-ConfigTab:Section({ Title = "Keybinds" })
-ConfigTab:Keybind({ Flag = "menuToggleKey", Title = "Menu Toggle Key", Value = "RightShift", Callback = function(v)
+-- Binds & Config Tab
+BindsTab:Section({ Title = "Hotkeys" })
+BindsTab:Keybind({ Flag = "menuToggleKey", Title = "Menu Toggle Key", Value = "RightShift", Callback = function(v)
     local ok, kc = pcall(function() return Enum.KeyCode[v] end)
     if ok and kc then Window:SetToggleKey(kc) end
 end })
-ConfigTab:Keybind({ Flag = "aimHoldKey", Title = "Aim Hold / Toggle Key", Value = "E", Callback = setAimKey })
+BindsTab:Keybind({ Flag = "aimHoldKey", Title = "Aim Hold Key", Value = "E", Callback = setAimKey })
+BindsTab:Keybind({ Flag = "bindAimbot", Title = "Bind: Aimbot", Value = "None", Callback = function(v) Binds.Aimbot = v end })
+BindsTab:Keybind({ Flag = "bindSilent", Title = "Bind: Silent Aim", Value = "None", Callback = function(v) Binds.Silent = v end })
+BindsTab:Keybind({ Flag = "bindFly", Title = "Bind: Fly", Value = "G", Callback = function(v) Binds.Fly = v end })
+BindsTab:Keybind({ Flag = "bindNoclip", Title = "Bind: Noclip", Value = "N", Callback = function(v) Binds.Noclip = v end })
+BindsTab:Keybind({ Flag = "bindEsp", Title = "Bind: ESP Box", Value = "None", Callback = function(v) Binds.EspBox = v end })
+BindsTab:Keybind({ Flag = "bindPanic", Title = "Bind: Panic", Value = "End", Callback = function(v) Binds.Panic = v end })
 
 local ConfigManager = Window.ConfigManager
 local ConfigName = "default"
-ConfigTab:Section({ Title = "Config Profiles" })
-ConfigTab:Input({ Title = "Config Name", Placeholder = "default", Callback = function(v) if v ~= "" then ConfigName = v end end })
-ConfigTab:Button({ Title = "Save Config", Icon = "save", Callback = function()
-    if ConfigManager then
-        Window.CurrentConfig = ConfigManager:Config(ConfigName)
-        Window.CurrentConfig:Save()
-        WindUI:Notify({ Title = "Config Saved", Content = ConfigName, Duration = 2.5 })
-    end
+BindsTab:Section({ Title = "Config Profiles" })
+BindsTab:Input({ Title = "Config Name", Placeholder = "default", Callback = function(v) if v ~= "" then ConfigName = v end end })
+BindsTab:Button({ Title = "Save Config", Icon = "save", Callback = function()
+    if ConfigManager then Window.CurrentConfig = ConfigManager:Config(ConfigName); Window.CurrentConfig:Save(); WindUI:Notify({ Title = "Config Saved", Content = ConfigName, Duration = 2.5 }) end
 end })
-ConfigTab:Button({ Title = "Load Config", Icon = "folder-open", Callback = function()
-    if ConfigManager then
-        Window.CurrentConfig = ConfigManager:Config(ConfigName)
-        Window.CurrentConfig:Load()
-        WindUI:Notify({ Title = "Config Loaded", Content = ConfigName, Duration = 2.5 })
-    end
+BindsTab:Button({ Title = "Load Config", Icon = "folder-open", Callback = function()
+    if ConfigManager then Window.CurrentConfig = ConfigManager:Config(ConfigName); Window.CurrentConfig:Load(); WindUI:Notify({ Title = "Config Loaded", Content = ConfigName, Duration = 2.5 }) end
 end })
 
 -- Character Lifecycle & Cleanup
@@ -1983,4 +2195,5 @@ rawset(GENV, "__PrimeXDestroy", function()
 end)
 if Window.OnDestroy then Window:OnDestroy(destroyAll) end
 
-WindUI:Notify({ Title = "PrimeX v5 (WindUI)", Content = "Loaded! Press RightShift to toggle.", Duration = 3.5 })
+task.spawn(function() Detect = runDetection() end)
+WindUI:Notify({ Title = "PrimeX v5", Content = "Loaded! Press RightShift to toggle.", Duration = 3.5 })
