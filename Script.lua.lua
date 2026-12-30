@@ -2,7 +2,7 @@
     PRIMEX v2 | Voxel Wars
     Custom hub UI + rewritten universal feature layer
     Open / close: RightShift (rebindable in Settings)
-    Status: syntax-checked with Luau only; .
+    Status: syntax-checked with Luau only; NOT run inside Roblox by the author.
 ]]
 
 local Library = (function()
@@ -1280,6 +1280,343 @@ pcall(function()
     end
 end)
 
+
+-- ============================================================
+-- BOOT: logo + game detection splash (runs BEFORE the hub window is created)
+-- ============================================================
+local Detect, LOGO_ASSET, runDetection, Boot
+do
+local SKIP_SPLASH = false -- set true to skip the detection splash (detection still runs)
+local LOGO_B64 = table.concat({
+    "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",
+    "AABJRU5ErkJggg==",
+})
+
+local function b64decode(s)
+    local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    local lookup = {}
+    for i = 1, 64 do lookup[string.byte(alphabet, i)] = i - 1 end
+    local out = {}
+    local len, i = #s, 1
+    while i <= len do
+        local a, b = lookup[string.byte(s, i)], lookup[string.byte(s, i + 1)]
+        local c, d = lookup[string.byte(s, i + 2)], lookup[string.byte(s, i + 3)]
+        if not a or not b then break end
+        local n = a * 262144 + b * 4096 + (c or 0) * 64 + (d or 0)
+        out[#out + 1] = string.char(math.floor(n / 65536) % 256)
+        if c then out[#out + 1] = string.char(math.floor(n / 256) % 256) end
+        if d then out[#out + 1] = string.char(n % 256) end
+        i += 4
+    end
+    return table.concat(out)
+end
+
+-- the logo is written to the executor workspace and loaded as a custom asset; without file APIs the hub falls back to a letter icon
+LOGO_ASSET = nil
+pcall(function()
+    local getAsset = getcustomasset or getsynasset
+    if not (writefile and getAsset) then return end
+    if makefolder and isfolder and not isfolder("PrimeX") then makefolder("PrimeX") end
+    writefile("PrimeX/logo_v4.png", b64decode(LOGO_B64))
+    local a = getAsset("PrimeX/logo_v4.png")
+    if type(a) == "string" and a ~= "" then LOGO_ASSET = a end
+end)
+
+-- Name keywords -> preset. These are generic starting points; none of them were measured on the real game.
+local NAME_PROFILES = {
+    { key = "rivals", label = "Rivals", genre = "FPS" },
+    { key = "hypershot", label = "Hypershot", genre = "FPS" },
+    { key = "voxel", label = "Voxel Wars", genre = "FPS" },
+    { key = "arsenal", label = "Arsenal", genre = "FPS" },
+    { key = "phantom forces", label = "Phantom Forces", genre = "FPS" },
+    { key = "bad business", label = "Bad Business", genre = "FPS" },
+    { key = "counter blox", label = "Counter Blox", genre = "FPS" },
+    { key = "blox strike", label = "Blox Strike", genre = "FPS" },
+    { key = "frontlines", label = "Frontlines", genre = "FPS" },
+    { key = "big paintball", label = "Big Paintball", genre = "FPS" },
+    { key = "strucid", label = "Strucid", genre = "TPS" },
+    { key = "criminality", label = "Criminality", genre = "TPS" },
+    { key = "da hood", label = "Da Hood", genre = "TPS" },
+}
+local PRESET_FOR_GENRE = { FPS = "Hitscan shooter", TPS = "Third-person shooter", PvE = "PvE (NPCs)" }
+
+local function matchProfile(name)
+    local lower = string.lower(name or "")
+    for _, p in ipairs(NAME_PROFILES) do
+        if string.find(lower, p.key, 1, true) then return p end
+    end
+    return nil
+end
+
+-- pure: signals in, genre out (so it can be tested without a game)
+local function classify(sig)
+    if sig.firstPerson or (sig.mouseLocked and sig.hasTools) then return "FPS" end
+    if sig.npcs >= 5 then return "PvE" end
+    if sig.hasTools then return "TPS" end
+    return "Generic"
+end
+
+local function gatherSignals(report)
+    local sig = { players = #Players:GetPlayers(), firstPerson = false, mouseLocked = false, hasTools = false, teams = 0, npcs = 0, rig = "Unknown" }
+    report("Reading character setup", 0.32)
+    local char = LocalPlayer.Character
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        sig.rig = hum and (hum.RigType == Enum.HumanoidRigType.R15 and "R15" or "R6") or "Custom"
+        if char:FindFirstChildOfClass("Tool") then sig.hasTools = true end
+    end
+    pcall(function()
+        local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+        if bp and #bp:GetChildren() > 0 then sig.hasTools = true end
+    end)
+    report("Probing camera and input", 0.48)
+    pcall(function()
+        if LocalPlayer.CameraMode == Enum.CameraMode.LockFirstPerson then sig.firstPerson = true end
+        local head = char and char:FindFirstChild("Head")
+        local cam = Workspace.CurrentCamera
+        if head and cam and (cam.CFrame.Position - head.Position).Magnitude < 1.6 then sig.firstPerson = true end
+        sig.mouseLocked = UIS.MouseBehavior == Enum.MouseBehavior.LockCenter
+    end)
+    report("Checking teams", 0.6)
+    pcall(function() sig.teams = #game:GetService("Teams"):GetChildren() end)
+    report("Scanning for NPCs", 0.74)
+    pcall(function()
+        local n = 0
+        for _, d in ipairs(Workspace:GetDescendants()) do
+            n += 1
+            if d:IsA("Humanoid") then
+                local m = d.Parent
+                if m and m ~= char and not Players:GetPlayerFromCharacter(m) then sig.npcs += 1 end
+            end
+            if n >= 6000 then break end
+            if n % 500 == 0 then task.wait() end
+        end
+    end)
+    return sig
+end
+
+function runDetection(report)
+    report = report or function() end
+    local det = { placeId = game.PlaceId, gameId = game.GameId, name = "Unknown game", creator = "" }
+    report("Reading game info", 0.15)
+    local ok, info = pcall(function() return game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId) end)
+    if ok and type(info) == "table" then
+        det.name = tostring(info.Name or det.name)
+        det.creator = (type(info.Creator) == "table" and tostring(info.Creator.Name or "")) or ""
+    end
+    det.sig = gatherSignals(report)
+    report("Matching profile", 0.92)
+    local prof = matchProfile(det.name)
+    if prof then
+        det.genre, det.source, det.label = prof.genre, "name match", prof.label
+    else
+        det.genre, det.source = classify(det.sig), "heuristic"
+    end
+    det.preset = PRESET_FOR_GENRE[det.genre]
+    det.summary = string.format("%s\nGenre: %s (%s)  |  Rig: %s  |  Teams: %d  |  NPCs: %d  |  Players: %d\nPreset: %s",
+        det.name, det.genre, det.source, det.sig.rig, det.sig.teams, det.sig.npcs, det.sig.players, det.preset or "none (no clear genre)")
+    return det
+end
+
+local function makeSplash()
+    local ok, api = pcall(function()
+        local host
+        pcall(function() host = gethui and gethui() end)
+        host = host or CoreGui
+        local gui = Instance.new("ScreenGui")
+        gui.Name = "PX_" .. tostring(math.random(1000, 9999))
+        gui.ResetOnSpawn = false
+        gui.IgnoreGuiInset = true
+        gui.DisplayOrder = 1000
+        gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        gui.Parent = host
+        local grp = Instance.new("CanvasGroup")
+        grp.AnchorPoint = Vector2.new(0.5, 0.5)
+        grp.Position = UDim2.fromScale(0.5, 0.5)
+        grp.Size = UDim2.fromOffset(380, 232)
+        grp.BackgroundColor3 = Color3.fromRGB(9, 14, 25)
+        grp.BorderSizePixel = 0
+        grp.GroupTransparency = 1
+        grp.Parent = gui
+        local corner = Instance.new("UICorner"); corner.CornerRadius = UDim.new(0, 14); corner.Parent = grp
+        local stroke = Instance.new("UIStroke"); stroke.Color = Color3.fromRGB(79, 209, 255); stroke.Thickness = 1.5; stroke.Transparency = 0.35; stroke.Parent = grp
+        if LOGO_ASSET then
+            local img = Instance.new("ImageLabel")
+            img.BackgroundTransparency = 1
+            img.AnchorPoint = Vector2.new(0.5, 0)
+            img.Position = UDim2.new(0.5, 0, 0, 18)
+            img.Size = UDim2.fromOffset(88, 88)
+            img.Image = LOGO_ASSET
+            img.Parent = grp
+        else
+            local l = Instance.new("TextLabel")
+            l.BackgroundTransparency = 1; l.AnchorPoint = Vector2.new(0.5, 0); l.Position = UDim2.new(0.5, 0, 0, 18)
+            l.Size = UDim2.fromOffset(88, 88); l.Font = Enum.Font.GothamBlack; l.Text = "P"; l.TextSize = 64
+            l.TextColor3 = Color3.fromRGB(243, 247, 255); l.Parent = grp
+        end
+        local title = Instance.new("TextLabel")
+        title.BackgroundTransparency = 1; title.Position = UDim2.new(0, 0, 0, 114); title.Size = UDim2.new(1, 0, 0, 26)
+        title.Font = Enum.Font.GothamBlack; title.Text = "PRIMEX"; title.TextSize = 22; title.TextColor3 = Color3.fromRGB(243, 247, 255); title.Parent = grp
+        local status = Instance.new("TextLabel")
+        status.BackgroundTransparency = 1; status.Position = UDim2.new(0, 16, 0, 146); status.Size = UDim2.new(1, -32, 0, 38)
+        status.Font = Enum.Font.Gotham; status.Text = "Starting..."; status.TextSize = 13; status.TextWrapped = true
+        status.TextColor3 = Color3.fromRGB(141, 162, 198); status.Parent = grp
+        local barBg = Instance.new("Frame")
+        barBg.AnchorPoint = Vector2.new(0.5, 0); barBg.Position = UDim2.new(0.5, 0, 0, 200); barBg.Size = UDim2.fromOffset(300, 4)
+        barBg.BackgroundColor3 = Color3.fromRGB(23, 35, 56); barBg.BorderSizePixel = 0; barBg.Parent = grp
+        local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(1, 0); bc.Parent = barBg
+        local bar = Instance.new("Frame")
+        bar.Size = UDim2.fromScale(0, 1); bar.BackgroundColor3 = Color3.fromRGB(79, 209, 255); bar.BorderSizePixel = 0; bar.Parent = barBg
+        local bc2 = Instance.new("UICorner"); bc2.CornerRadius = UDim.new(1, 0); bc2.Parent = bar
+        local grad = Instance.new("UIGradient"); grad.Color = ColorSequence.new(Color3.fromRGB(79, 209, 255), Color3.fromRGB(124, 92, 255)); grad.Parent = bar
+        TweenService:Create(grp, TweenInfo.new(0.25), { GroupTransparency = 0 }):Play()
+        local api = {}
+        function api.step(text, frac)
+            status.Text = text .. "..."
+            TweenService:Create(bar, TweenInfo.new(0.2), { Size = UDim2.fromScale(math.clamp(frac, 0, 1), 1) }):Play()
+        end
+        function api.finish(text, hold)
+            status.Text = text
+            TweenService:Create(bar, TweenInfo.new(0.2), { Size = UDim2.fromScale(1, 1) }):Play()
+            task.wait(hold)
+            TweenService:Create(grp, TweenInfo.new(0.25), { GroupTransparency = 1 }):Play()
+            task.wait(0.28)
+            gui:Destroy()
+        end
+        function api.abort() pcall(function() gui:Destroy() end) end
+        return api
+    end)
+    return ok and api or nil
+end
+
+do
+    local splash = (not SKIP_SPLASH) and makeSplash() or nil
+    local okDet, res = pcall(runDetection, function(t, f)
+        if splash then pcall(splash.step, t, f) end
+        task.wait(0.12)
+    end)
+    if okDet then Detect = res else
+        Detect = { name = "Unknown game", genre = "Generic", source = "failed", sig = { rig = "Unknown", teams = 0, npcs = 0, players = 0 }, summary = "Detection failed: " .. tostring(res), placeId = game.PlaceId, gameId = game.GameId }
+    end
+    if splash then
+        pcall(splash.finish, "Detected: " .. (Detect.label or Detect.name) .. "  -  " .. Detect.genre, 1.0)
+        pcall(splash.abort)
+    end
+end
+Boot = { matchProfile = matchProfile, classify = classify, b64decode = b64decode, LOGO_B64 = LOGO_B64 }
+end
+
 -- ------------------------------------------------------------
 -- Config (UI theme) and hub. Hub is created FIRST so that every
 -- function below can safely reference it (the old script referenced
@@ -1289,20 +1626,20 @@ local Config = {
     Animation = "Pop", Blur = false, Brand = true, ButtonShape = "Square",
     ClickSound = "None", Corner = 12, Font = "Gotham",
     Fx = { Amount = 24, Animated = true, Color1 = "#4fd1ff", Color2 = "#7c5cff", Particles = false, Speed = 60 },
-    Glow = true, Gradient = true, Icon = "",
+    Glow = true, Gradient = true, Icon = LOGO_ASSET or "",
     IconData = {
         bell = { 16898612819, 820, 257 }, home = { 16898613509, 820, 147 },
         minus = { 16898613613, 771, 196 }, ["move-diagonal-2"] = { 16898613613, 967, 49 },
         search = { 16898613699, 918, 857 }, settings = { 16898613777, 771, 257 },
         x = { 16898613869, 869, 906 },
     },
-    IconGlow = true, IconLetter = "P", IconMode = "Letter", IconName = "crown",
-    Intro = false, IntroText = "PrimeX", Language = "en", LoadNotify = true, LoadText = "PrimeX v3 loaded",
+    IconGlow = true, IconLetter = "P", IconMode = LOGO_ASSET and "Image" or "Letter", IconName = "crown",
+    Intro = false, IntroText = "PrimeX", Language = "en", LoadNotify = true, LoadText = "PrimeX v4 loaded",
     MobileButton = true, NotifyPosition = "BottomRight", Rainbow = false, SaveSettings = true,
     SearchBar = true, SettingsTab = true, SettingsTabName = "",
     Size = { X = 660, Y = 470 },
     SoundId = "", SoundVolume = 50, Special = "",
-    Subtitle = "universal hub  |  Voxel Wars ready",
+    Subtitle = "universal hub  |  " .. (Detect.label or Detect.name),
     TabIcons = { Main = "home" },
     TabStyle = "Sidebar",
     Theme = {
@@ -1348,16 +1685,16 @@ end
 local D = {
     -- aim assist
     aimbot = false, aimMode = "CFrame", aimPart = "Head", aimFOV = 140, aimSmooth = 8, aimRange = 900,
-    aimSmoothMode = "Exponential", aimFilter = 25, aimMaxSpeed = 0, aimDeadzone = 0.15, aimHuman = 0, targetNPCs = false,
+    aimSmoothMode = "Adaptive", aimTrack = 0.85, autoCal = true, rcs = false, rcsStrength = 60, aimFilter = 25, aimMaxSpeed = 0, aimDeadzone = 0.15, aimHuman = 0, targetNPCs = false,
     aimActivation = "Hold RMB", aimPriority = "Closest to crosshair", stickyTarget = true,
     aimSens = 1.0, showFOV = true,
     prediction = false, predLatency = 0.05, projSpeed = 0,
     teamCheck = true, wallCheck = false, ignoreFF = true,
     -- silent aim / shoot-through-walls
     silentAim = false, silentPart = "Head", silentFOV = 160, silentHitChance = 100, stw = false,
-    silentRay = true, silentMouse = true, silentCam = true,
+    silentRay = true, silentMouse = true, silentCam = true, silentVisible = false,
     -- trigger
-    triggerbot = false, triggerMode = "Crosshair", triggerDist = 350, triggerDelay = 0.09,
+    triggerbot = false, triggerMode = "Crosshair", triggerDist = 350, triggerDelay = 0.09, triggerHold = false,
     -- movement
     fly = false, flySpeed = 50, speedHack = false, speedValue = 32, jumpHack = false, jumpValue = 70,
     noclip = false, infJump = false, tpType = "Instant",
@@ -1371,7 +1708,8 @@ local D = {
     espChams = false, espTeamColor = false, espVisCheck = false, espHideTeam = false,
     espMaxDist = 2000, espHideUnderMenu = true,
     espRadar = false, radarSize = 120, radarRange = 150,
-    espOffscreen = false, crosshair = false, statsHud = false,
+    espOffscreen = false, crosshair = false, statsHud = false, espTool = false, espBoxFill = false,
+    timeChanger = false, timeValue = 14, joinNotify = false,
 }
 local S = {}
 for k, v in pairs(D) do S[k] = v end
@@ -1381,7 +1719,7 @@ S.aimKey = "None"
 S.calX, S.calY = nil, nil -- radians per mouse unit, set by "Calibrate Mouse"
 S.fps, S.ping = 60, 0
 
-local Inp = { lmb = false, focused = true }
+local Inp = { lmb = false, focused = true, mdy = 0 }
 local Cache = { silentPart = nil, aimPart = nil, enemyChars = {}, enemyCharsAt = 0, hitRoll = true }
 local Sticky = {}
 local errAt = {}
@@ -1700,6 +2038,7 @@ end
 -- Input tracking
 -- ------------------------------------------------------------
 local clickTeleport -- defined further down
+local releaseHold   -- defined with the triggerbot
 Janitor:Add(UIS.InputBegan:Connect(function(input, gp)
     if gp then return end
     if input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -1715,6 +2054,12 @@ Janitor:Add(UIS.WindowFocused:Connect(function() Inp.focused = true end))
 Janitor:Add(UIS.WindowFocusReleased:Connect(function()
     Inp.focused = false
     Inp.lmb = false
+    if releaseHold then releaseHold() end
+end))
+Janitor:Add(UIS.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement then
+        Inp.mdy += input.Delta.Y
+    end
 end))
 Janitor:Add(Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
     if Workspace.CurrentCamera then Camera = Workspace.CurrentCamera end
@@ -1745,12 +2090,14 @@ end
 -- ONE hook per executor session: every script run just swaps the handler, so re-running never
 -- stacks hooks and destroying the hub leaves a pure pass-through.
 -- ------------------------------------------------------------
+local HOOK_CAPABLE, ensureHooks, Hooks = nil, nil, {}
+do
 local Bridge = rawget(GENV, "__PrimeXBridge")
 if type(Bridge) ~= "table" then
     Bridge = { installed = false, orig = nil, handler = nil }
     rawset(GENV, "__PrimeXBridge", Bridge)
 end
-local HOOK_CAPABLE = getnamecallmethod ~= nil and (hookmetamethod ~= nil or (getrawmetatable ~= nil and setreadonly ~= nil))
+HOOK_CAPABLE = getnamecallmethod ~= nil and (hookmetamethod ~= nil or (getrawmetatable ~= nil and setreadonly ~= nil))
 local mouseObj = nil
 pcall(function() mouseObj = LocalPlayer:GetMouse() end)
 
@@ -1894,7 +2241,7 @@ local function onIndex(self, key)
 end
 
 local hookOk = false
-local function ensureHooks()
+function ensureHooks()
     local ok = installBridge()
     if ok then
         Bridge.handler = onNamecall
@@ -1907,6 +2254,8 @@ Janitor:Add(function()
     if Bridge.handler == onNamecall then Bridge.handler = nil end
     if Bridge.idxHandler == onIndex then Bridge.idxHandler = nil end
 end)
+Hooks.Bridge, Hooks.onNamecall, Hooks.onIndex = Bridge, onNamecall, onIndex
+end
 
 -- ------------------------------------------------------------
 -- Clicking
@@ -1936,13 +2285,13 @@ end
 -- ------------------------------------------------------------
 -- Aim assist
 -- ------------------------------------------------------------
-local aim = { vel = Vector2.zero, filt = nil, lastPart = nil, residual = Vector2.zero }
+local aim = { vel = Vector2.zero, filt = nil, lastPart = nil, residual = Vector2.zero, ffYaw = 0, ffPitch = 0, prevYaw = nil, prevPitch = nil }
 
 local function wrapPi(a) return (a + math.pi) % (2 * math.pi) - math.pi end
 local function anglesOf(v) return math.atan2(v.X, v.Z), math.asin(math.clamp(v.Y, -1, 1)) end
 
 -- returns the yaw / pitch step (radians) to apply this frame for the current smoothing style
-local function smoothStep(eYaw, ePitch, dt)
+local function smoothStep(eYaw, ePitch, dt, errMag)
     local rate = 40 / math.max(S.aimSmooth, 1) -- 1/s: Smoothness 1 is ~25 ms, 50 is ~1.2 s
     local mode = S.aimSmoothMode
     if mode == "Spring" then
@@ -1962,9 +2311,30 @@ local function smoothStep(eYaw, ePitch, dt)
         if mag < 1e-6 then return 0, 0 end
         local step = math.min(mag, math.rad(20 + 900 / math.max(S.aimSmooth, 1)) * dt)
         return eYaw / mag * step, ePitch / mag * step
+    elseif mode == "Adaptive" then
+        -- full speed far from the target, gentle approach near it (no micro-jitter, no snap)
+        local k = 0.4 + 0.6 * math.clamp(errMag / math.rad(12), 0, 1)
+        local a = 1 - math.exp(-rate * k * dt)
+        return eYaw * a, ePitch * a
     end
     local a = 1 - math.exp(-rate * dt)
     return eYaw * a, ePitch * a
+end
+
+-- pure helper: low-pass estimate of how fast the line of sight to the target rotates (rad/s)
+local function updateTargetVelocity(tYaw, tPitch, dt, sameTarget)
+    if sameTarget and aim.prevYaw then
+        local vy = wrapPi(tYaw - aim.prevYaw) / dt
+        local vp = (tPitch - aim.prevPitch) / dt
+        local lim = math.rad(720)
+        vy, vp = math.clamp(vy, -lim, lim), math.clamp(vp, -lim, lim)
+        local a = 1 - math.exp(-dt * 10)
+        aim.ffYaw += (vy - aim.ffYaw) * a
+        aim.ffPitch += (vp - aim.ffPitch) * a
+    else
+        aim.ffYaw, aim.ffPitch = 0, 0
+    end
+    aim.prevYaw, aim.prevPitch = tYaw, tPitch
 end
 
 local function aimAt(pos, dt)
@@ -1982,11 +2352,15 @@ local function aimAt(pos, dt)
         ePitch += math.noise(t * 1.3, 7.13) * math.rad(1.0) * n
     end
     local errMag = math.sqrt(eYaw * eYaw + ePitch * ePitch)
+    local sy, sp = 0, 0
     if errMag < math.rad(S.aimDeadzone) then
         aim.vel = Vector2.zero
-        return
+    else
+        sy, sp = smoothStep(eYaw, ePitch, dt, errMag)
     end
-    local sy, sp = smoothStep(eYaw, ePitch, dt)
+    -- feed-forward: keep up with a strafing target instead of trailing behind it
+    sy += aim.ffYaw * dt * S.aimTrack
+    sp += aim.ffPitch * dt * S.aimTrack
     if S.aimMaxSpeed > 0 then
         local cap = math.rad(S.aimMaxSpeed) * dt
         local m = math.sqrt(sy * sy + sp * sp)
@@ -2004,7 +2378,7 @@ local function aimAt(pos, dt)
             local spx = project(pos)
             if not spx then return end
             local frac = math.sqrt(sy * sy + sp * sp) / math.max(errMag, 1e-6)
-            local d = (spx - aimCenter()) * frac * S.aimSens
+            local d = (spx - aimCenter()) * math.min(frac, 1) * S.aimSens
             ux, uy = d.X, d.Y
         end
         local d = Vector2.new(ux, uy) + aim.residual
@@ -2023,6 +2397,22 @@ end
 
 local function resetAim()
     aim.vel, aim.filt, aim.lastPart, aim.residual = Vector2.zero, nil, nil, Vector2.zero
+    aim.ffYaw, aim.ffPitch, aim.prevYaw, aim.prevPitch = 0, 0, nil, nil
+end
+
+local cal = { busy = false, tries = 0, lastTry = -1e9 }
+local calibrateMouse -- defined below
+
+local function maybeAutoCalibrate(now)
+    if cal.busy or not S.autoCal or S.aimMode ~= "Mouse" or S.calX or not mouseMoveRel then return end
+    if UIS.MouseBehavior ~= Enum.MouseBehavior.LockCenter then return end
+    if cal.tries >= 3 or now - cal.lastTry < 5 then return end
+    cal.busy, cal.tries, cal.lastTry = true, cal.tries + 1, now
+    task.spawn(function()
+        local ok, msg = calibrateMouse()
+        cal.busy = false
+        if S.alive then Hub:Notify(ok and "Mouse calibrated" or "Mouse calibration", msg, 3) end
+    end)
 end
 
 local function aimStep(dt)
@@ -2032,22 +2422,32 @@ local function aimStep(dt)
         resetAim()
         return
     end
+    if cal.busy then return end
+    maybeAutoCalibrate(os.clock())
     local part = pickTarget(S.aimPart, S.aimFOV, S.aimRange, S.wallCheck, "aim")
     Cache.aimPart = part
     if not part then resetAim(); return end
-    local raw = predict(part, (part.Position - Camera.CFrame.Position).Magnitude)
-    if S.aimFilter > 0 and aim.filt and aim.lastPart == part then
-        aim.filt = aim.filt:Lerp(raw, 1 - math.exp(-S.aimFilter * math.clamp(dt, 1 / 240, 0.05)))
+    local cdt = math.clamp(dt, 1 / 240, 0.05)
+    local camPos = Camera.CFrame.Position
+    local raw = predict(part, (part.Position - camPos).Magnitude)
+    local same = aim.lastPart == part
+    if S.aimFilter > 0 and aim.filt and same then
+        aim.filt = aim.filt:Lerp(raw, 1 - math.exp(-S.aimFilter * cdt))
     else
         aim.filt = raw
         aim.vel = Vector2.zero
     end
     aim.lastPart = part
+    local to = aim.filt - camPos
+    if to.Magnitude > 0.01 then
+        local ty, tp = anglesOf(to.Unit)
+        updateTargetVelocity(ty, tp, cdt, same)
+    end
     aimAt(aim.filt, dt)
 end
 
 -- measures radians-per-mouse-unit so Mouse mode needs no guessing. Needs a locked mouse.
-local function calibrateMouse()
+calibrateMouse = function()
     if not mouseMoveRel then return false, "No relative mouse API in this executor" end
     if UIS.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
         return false, "Lock the mouse first (first person, shift-lock, or hold RMB) and press again"
@@ -2067,7 +2467,7 @@ end
 
 local function updateTargets(now)
     if S.silentAim and Inp.lmb then
-        Cache.silentPart = pickTarget(S.silentPart, S.silentFOV, S.aimRange, false, "silent")
+        Cache.silentPart = pickTarget(S.silentPart, S.silentFOV, S.aimRange, S.silentVisible, "silent")
     else
         Cache.silentPart = nil
         Sticky.silent = nil
@@ -2115,22 +2515,69 @@ local function triggerHasTarget()
     return true
 end
 
+local trig = { holding = false }
+releaseHold = function()
+    if trig.holding then
+        trig.holding = false
+        if mouse1release then pcall(mouse1release) end
+    end
+end
+Janitor:Add(function() releaseHold() end)
+
 local function triggerStep(now)
-    if not S.triggerbot or not canAct() then return end
-    if now - lastShot < S.triggerDelay then return end
-    if triggerHasTarget() then
+    if not S.triggerbot or not canAct() then
+        releaseHold()
+        return
+    end
+    local has = triggerHasTarget()
+    if S.triggerHold and mouse1press and mouse1release then
+        -- auto weapons: keep the button down while a target is under the crosshair
+        if has and not trig.holding then
+            trig.holding = true
+            pcall(mouse1press)
+        elseif not has then
+            releaseHold()
+        end
+        return
+    end
+    releaseHold()
+    if has and now - lastShot >= S.triggerDelay then
         lastShot = now
         task.spawn(fire)
     end
 end
 
+-- recoil compensation (experimental): cancels upward camera drift while firing when you are not moving the mouse
+local rcs = { pitch = nil, total = 0 }
+local function rcsStep()
+    if not S.rcs or not Inp.lmb or Cache.aimPart or not canAct() then
+        rcs.pitch, rcs.total = nil, 0
+        return
+    end
+    local cam = Camera.CFrame
+    local yaw, pitch = anglesOf(cam.LookVector)
+    if rcs.pitch then
+        local d = pitch - rcs.pitch
+        if d > 1e-4 and d < 0.06 and math.abs(Inp.mdy) < 0.5 and rcs.total < 0.35 then
+            local fix = d * S.rcsStrength / 100
+            rcs.total += fix
+            pitch -= fix
+            local cp = math.cos(pitch)
+            Camera.CFrame = CFrame.lookAt(cam.Position, cam.Position + Vector3.new(math.sin(yaw) * cp, math.sin(pitch), math.cos(yaw) * cp))
+        end
+    end
+    rcs.pitch = pitch
+end
+
 -- ------------------------------------------------------------
 -- Character item cache (parts + decals of the local character)
 -- ------------------------------------------------------------
+local rebuildCharItems, restoreKeys, INVIS_KEYS, NOCLIP_KEYS, visualStep, collisionStep
+do
 local charItems = {}
 local charConn = nil
 local function isItem(i) return i:IsA("BasePart") or i:IsA("Decal") end
-local function rebuildCharItems(char)
+function rebuildCharItems(char)
     charItems = {}
     if charConn then charConn:Disconnect(); charConn = nil end
     if not char then return end
@@ -2153,7 +2600,7 @@ local function mod(item, props)
         if item[k] ~= v then item[k] = v end
     end
 end
-local function restoreKeys(keys)
+function restoreKeys(keys)
     for _, item in ipairs(charItems) do
         local o = itemOrig[item]
         if o and item.Parent then
@@ -2169,12 +2616,12 @@ end
 
 local INVIS_PART = { Transparency = 1, LocalTransparencyModifier = 1, CanQuery = false, CanTouch = false }
 local INVIS_DECAL = { Transparency = 1 }
-local INVIS_KEYS = { "Transparency", "LocalTransparencyModifier", "CanQuery", "CanTouch" }
+INVIS_KEYS = { "Transparency", "LocalTransparencyModifier", "CanQuery", "CanTouch" }
 local NOCLIP_PART = { CanCollide = false }
-local NOCLIP_KEYS = { "CanCollide" }
+NOCLIP_KEYS = { "CanCollide" }
 local applied = { invis = false, collide = false }
 
-local function visualStep()
+function visualStep()
     local want = S.invisible or S.ghost
     if want then
         applied.invis = true
@@ -2189,7 +2636,7 @@ local function visualStep()
     end
 end
 
-local function collisionStep()
+function collisionStep()
     local want = S.noclip or S.ghost
     if want then
         applied.collide = true
@@ -2200,6 +2647,7 @@ local function collisionStep()
         applied.collide = false
         restoreKeys(NOCLIP_KEYS)
     end
+end
 end
 
 -- ------------------------------------------------------------
@@ -2422,6 +2870,8 @@ end
 -- ------------------------------------------------------------
 -- World: lighting, camera, performance
 -- ------------------------------------------------------------
+local lightingStep, cameraStep, setUnlockZoom, perfToggle
+do
 local lightGroups = {}
 local function lightGroup(name, active, capture, apply, restore)
     local g = lightGroups[name]
@@ -2437,19 +2887,22 @@ local function lightGroup(name, active, capture, apply, restore)
     end
 end
 
-local function lightingStep()
+function lightingStep()
     lightGroup("bright", S.fullbright,
-        function() return { Lighting.Brightness, Lighting.ClockTime, Lighting.Ambient, Lighting.OutdoorAmbient } end,
+        function() return { Lighting.Brightness, Lighting.Ambient, Lighting.OutdoorAmbient } end,
         function()
             Lighting.Brightness = 2
-            Lighting.ClockTime = 14
             Lighting.Ambient = Color3.fromRGB(178, 178, 178)
             Lighting.OutdoorAmbient = Color3.fromRGB(178, 178, 178)
         end,
         function(s)
-            Lighting.Brightness, Lighting.ClockTime = s[1], s[2]
-            Lighting.Ambient, Lighting.OutdoorAmbient = s[3], s[4]
+            Lighting.Brightness = s[1]
+            Lighting.Ambient, Lighting.OutdoorAmbient = s[2], s[3]
         end)
+    lightGroup("time", S.timeChanger,
+        function() return { Lighting.ClockTime } end,
+        function() if Lighting.ClockTime ~= S.timeValue then Lighting.ClockTime = S.timeValue end end,
+        function(s) Lighting.ClockTime = s[1] end)
     lightGroup("shadow", S.fullbright or S.perfBoost,
         function() return { Lighting.GlobalShadows } end,
         function() Lighting.GlobalShadows = false end,
@@ -2483,7 +2936,7 @@ Janitor:Add(function()
 end)
 
 local camState = { fov = nil }
-local function cameraStep()
+function cameraStep()
     if S.fovChanger then
         if camState.fov == nil then camState.fov = Camera.FieldOfView end
         if Camera.FieldOfView ~= S.fovValue then Camera.FieldOfView = S.fovValue end
@@ -2497,7 +2950,7 @@ Janitor:Add(function()
 end)
 
 local zoomState = { max = nil }
-local function setUnlockZoom(on)
+function setUnlockZoom(on)
     if on then
         if zoomState.max == nil then zoomState.max = LocalPlayer.CameraMaxZoomDistance end
         LocalPlayer.CameraMaxZoomDistance = 1e4
@@ -2522,7 +2975,7 @@ local function perfApply(d)
     end
 end
 
-local function perfToggle(on)
+function perfToggle(on)
     perf.token += 1
     local myToken = perf.token
     local terrain = Workspace:FindFirstChildOfClass("Terrain")
@@ -2579,6 +3032,7 @@ local function perfToggle(on)
     end
 end
 Janitor:Add(function() if perf.conn or next(perf.orig) or next(perf.fx) then pcall(perfToggle, false) end end)
+end
 
 -- ------------------------------------------------------------
 -- Drawing helpers
@@ -2630,6 +3084,8 @@ end
 -- ------------------------------------------------------------
 -- ESP
 -- ------------------------------------------------------------
+local espStep, hideChams, espColor, COL_BLACK, COL_WHITE
+do
 local R15_BONES = {
     { "Head", "UpperTorso" }, { "UpperTorso", "LowerTorso" },
     { "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" }, { "LeftLowerArm", "LeftHand" },
@@ -2643,8 +3099,8 @@ local R6_BONES = {
 }
 local COL_ENEMY = Color3.fromRGB(255, 70, 70)
 local COL_VISIBLE = Color3.fromRGB(90, 255, 120)
-local COL_BLACK = Color3.new(0, 0, 0)
-local COL_WHITE = Color3.new(1, 1, 1)
+COL_BLACK = Color3.new(0, 0, 0)
+COL_WHITE = Color3.new(1, 1, 1)
 local GLOW_MAX = 30
 
 local espObjs = {}   -- [Player] = drawing pool
@@ -2664,13 +3120,19 @@ local function freePlayer(plr)
     if h then h:Destroy(); chams[plr] = nil end
 end
 Janitor:Add(Players.PlayerRemoving:Connect(freePlayer))
+Janitor:Add(Players.PlayerAdded:Connect(function(p)
+    if S.joinNotify and S.alive then Hub:Notify("Player joined", p.DisplayName .. " (@" .. p.Name .. ")", 3) end
+end))
+Janitor:Add(Players.PlayerRemoving:Connect(function(p)
+    if S.joinNotify and S.alive then Hub:Notify("Player left", p.DisplayName .. " (@" .. p.Name .. ")", 3) end
+end))
 Janitor:Add(function()
     for plr in pairs(espObjs) do freePlayer(plr) end
     for plr in pairs(guiObjs) do freePlayer(plr) end
     for plr in pairs(chams) do freePlayer(plr) end
 end)
 
-local function espColor(plr, char)
+function espColor(plr, char)
     if S.espVisCheck then
         local head = char:FindFirstChild("Head")
         if head and isVisible(head) then return COL_VISIBLE end
@@ -2680,6 +3142,16 @@ local function espColor(plr, char)
 end
 
 -- screen-space box from a world-aligned 3D box around the root part; nil when any corner is behind the camera
+local function screenBoxSimple(root, head)
+    local top = head and (head.Position + Vector3.new(0, head.Size.Y * 0.5 + 0.1, 0)) or (root.Position + Vector3.new(0, 3, 0))
+    local bot = root.Position - Vector3.new(0, 3, 0)
+    local vt, vb = Camera:WorldToViewportPoint(top), Camera:WorldToViewportPoint(bot)
+    if vt.Z <= 0 or vb.Z <= 0 then return nil end
+    local h = math.abs(vb.Y - vt.Y)
+    local w = h * 0.5
+    return vt.X - w * 0.5, math.min(vt.Y, vb.Y), w, h
+end
+
 local function screenBox(root, head)
     local p = root.Position
     local top = 3
@@ -2689,7 +3161,7 @@ local function screenBox(root, head)
         for _, sy in ipairs({ top, -3 }) do
             for _, sz in ipairs({ -2, 2 }) do
                 local v = Camera:WorldToViewportPoint(p + Vector3.new(sx, sy, sz))
-                if v.Z <= 0 then return nil end
+                if v.Z <= 0 then return screenBoxSimple(root, head) end
                 if v.X < minX then minX = v.X end
                 if v.X > maxX then maxX = v.X end
                 if v.Y < minY then minY = v.Y end
@@ -2704,6 +3176,10 @@ local function screenBox(root, head)
 end
 
 local function drawBox(o, x, y, w, h, col)
+    if S.espBoxFill then
+        local fill = use(o, "boxF", "Square", { Thickness = 1, Filled = true, Transparency = 0.12, ZIndex = 0 })
+        if fill then fill.Color = col; fill.Position = Vector2.new(x, y); fill.Size = Vector2.new(w, h) end
+    end
     local outline = use(o, "boxO", "Square", { Thickness = 3, Filled = false, Color = COL_BLACK, ZIndex = 1 })
     if S.espBoxStyle == "Corners" then
         if outline then outline.Visible = false end
@@ -2802,16 +3278,16 @@ local function guiFallback(plr, text, bottomX, bottomY, topX, topY, show)
     end
 end
 
-local function hideChams()
+function hideChams()
     for plr, h in pairs(chams) do
         h:Destroy()
         chams[plr] = nil
     end
 end
 
-local function espStep()
+function espStep()
     local anyText = S.espName or S.espDist
-    local anyDraw = S.espBox or anyText or S.espHealth or S.espTracer or S.espSkeleton or S.espHeadDot
+    local anyDraw = S.espBox or anyText or S.espHealth or S.espTracer or S.espSkeleton or S.espHeadDot or S.espTool
     local camPos = Camera.CFrame.Position
     local vs = Camera.ViewportSize
     local entries = {}
@@ -2864,6 +3340,17 @@ local function espStep()
                                 if S.espDist then
                                     local t = use(o, "dist", "Text", { Size = 12, Center = true, Outline = true, OutlineColor = COL_BLACK, ZIndex = 3 })
                                     if t then t.Text = string.format("[%d m]", math.floor(dist)); t.Color = COL_WHITE; t.Position = Vector2.new(x + w * 0.5, y + h + 2) end
+                                end
+                                if S.espTool then
+                                    local tool = char:FindFirstChildOfClass("Tool")
+                                    if tool then
+                                        local t = use(o, "tool", "Text", { Size = 12, Center = true, Outline = true, OutlineColor = COL_BLACK, ZIndex = 3 })
+                                        if t then
+                                            t.Text = tool.Name
+                                            t.Color = Color3.fromRGB(255, 214, 102)
+                                            t.Position = Vector2.new(x + w * 0.5, y + h + (S.espDist and 15 or 2))
+                                        end
+                                    end
                                 end
                                 if S.espTracer then
                                     local ln = use(o, "tracer", "Line", { Thickness = 1, ZIndex = 1 })
@@ -2942,6 +3429,7 @@ local function espStep()
     elseif next(chams) then
         hideChams()
     end
+end
 end
 
 -- ------------------------------------------------------------
@@ -3214,11 +3702,13 @@ local function onFrame()
     if S.statsHud then updatePing(now) end
     guarded("targets", updateTargets, now)
     guarded("aim", aimStep, dt)
+    guarded("rcs", rcsStep)
     guarded("trigger", triggerStep, now)
     guarded("camera", cameraStep)
     guarded("visual", visualStep)
     guarded("esp", espStep)
     guarded("hud", hudStep)
+    Inp.mdy = 0
 end
 
 local lastBeat = os.clock()
@@ -3288,9 +3778,10 @@ local function panic()
 end
 
 -- ---- Main -------------------------------------------------------------
-section("Main", "PrimeX v3 - universal")
-label("Main", "Universal toolkit (tuned for Voxel Wars). Works on Humanoid and custom-character games, players and NPCs. RightShift hides / shows the menu.")
-label("Main", "Game: PlaceId " .. tostring(game.PlaceId) .. " | GameId " .. tostring(game.GameId) .. "\nAdd a GAME_PROFILES entry near the end of the script to auto-apply settings for this game.")
+section("Main", "PrimeX v4 - universal")
+section("Main", "Detected game")
+label("Main", Detect.summary .. "\nPlaceId " .. tostring(game.PlaceId) .. "  |  GameId " .. tostring(game.GameId))
+label("Main", "Presets are generic starting values, not measured on this game. RightShift hides / shows the menu.")
 section("Main", "Environment")
 label("Main", "Hooks (silent aim / shoot-through-walls): " .. (HOOK_CAPABLE and "AVAILABLE (installed only when you enable them)" or "UNAVAILABLE in this executor")
     .. "\nDrawing API (boxes, skeleton, radar, FOV circle): " .. (HAS_DRAWING and "AVAILABLE" or "MISSING - GUI fallback for name + tracer only")
@@ -3307,6 +3798,7 @@ local PRESETS = {
     ["Projectile shooter"] = { ["Aim Mode"] = "CFrame", ["Aim FOV"] = 140, ["Aim Smoothness"] = 10, ["Prediction"] = true, ["Projectile Speed"] = 300, ["Prediction Latency"] = 0.08, ["Aim Part"] = "Torso", ["Wall Check"] = true },
     ["Arena / melee"] = { ["Aim Mode"] = "CFrame", ["Aim FOV"] = 220, ["Aim Smoothness"] = 5, ["Aim Part"] = "Torso", ["Aim Range"] = 120, ["Prediction"] = false, ["Trigger Mode"] = "FOV", ["Trigger Distance"] = 15 },
     ["PvE (NPCs)"] = { ["Target NPCs"] = true, ["Team Check"] = false, ["Aim FOV"] = 170, ["Aim Part"] = "Torso", ["Aim Range"] = 400, ["Aim Smoothness"] = 6, ["Wall Check"] = true },
+    ["Third-person shooter"] = { ["Aim Mode"] = "CFrame", ["Aim Activation"] = "Hold RMB", ["Aim Part"] = "Torso", ["Aim FOV"] = 180, ["Aim Smoothness"] = 7, ["Prediction"] = true, ["Projectile Speed"] = 0, ["Prediction Latency"] = 0.06, ["Silent: Mouse.Hit"] = true, ["Silent: Raycast"] = true, ["Silent: Camera Rays"] = true, ["Trigger Mode"] = "FOV" },
     ["Legit (subtle)"] = { ["Aim Mode"] = "CFrame", ["Aim FOV"] = 70, ["Aim Smoothness"] = 18, ["Smoothing Style"] = "Spring", ["Humanization"] = 40, ["Max Aim Speed"] = 180, ["Aim Part"] = "Auto", ["Wall Check"] = true },
 }
 local function applyPreset(name)
@@ -3317,7 +3809,7 @@ local function applyPreset(name)
 end
 
 section("Combat", "Preset")
-dropdown("Combat", "Game Preset", "preset", { "Custom", "Hitscan shooter", "Projectile shooter", "Arena / melee", "PvE (NPCs)", "Legit (subtle)" },
+dropdown("Combat", "Game Preset", "preset", { "Custom", "Hitscan shooter", "Projectile shooter", "Third-person shooter", "Arena / melee", "PvE (NPCs)", "Legit (subtle)" },
     "Bundles of starting values. They are generic guesses, not measured on any game", applyPreset)
 section("Combat", "Aim assist")
 toggle("Combat", "Aimbot", "aimbot", "Pulls the aim toward the best target while the activation condition holds")
@@ -3331,12 +3823,14 @@ slider("Combat", "Aim FOV", "aimFOV", 20, 600, 0, "Radius in pixels around the c
 slider("Combat", "Aim Range", "aimRange", 100, 3000, 0, "Maximum target distance in studs")
 toggle("Combat", "Show FOV Circle", "showFOV", "Needs the Drawing API")
 section("Combat", "Smoothing")
-dropdown("Combat", "Smoothing Style", "aimSmoothMode", { "Exponential", "Spring", "Linear" }, "Exponential = fast then gentle. Spring = critically damped, no overshoot. Linear = constant turn speed")
+dropdown("Combat", "Smoothing Style", "aimSmoothMode", { "Adaptive", "Exponential", "Spring", "Linear" }, "Adaptive = fast far away, gentle near the target (smoothest). Exponential = constant rate. Spring = critically damped. Linear = constant turn speed")
 slider("Combat", "Aim Smoothness", "aimSmooth", 1, 50, 0, "Higher = slower, more human pull")
+slider("Combat", "Aim Tracking", "aimTrack", 0, 1, 2, "Feed-forward on moving targets: 0 trails behind strafing players, 1 keeps up with them")
 slider("Combat", "Target Smoothing", "aimFilter", 0, 60, 0, "Low-pass filter on the target point; removes jitter from animation. 0 = off")
 slider("Combat", "Max Aim Speed", "aimMaxSpeed", 0, 1440, 0, "Degrees per second cap, 0 = no cap")
 slider("Combat", "Aim Deadzone", "aimDeadzone", 0, 2, 2, "Degrees of error ignored to stop micro-jitter")
 slider("Combat", "Humanization", "aimHuman", 0, 100, 0, "Adds slow, small aim wander")
+toggle("Combat", "Auto Calibrate Mouse", "autoCal", "Mouse mode measures its own sensitivity the first time the mouse is locked")
 slider("Combat", "Mouse Sensitivity Scale", "aimSens", 0.2, 3, 2, "Mouse mode without calibration only")
 button("Combat", "Calibrate Mouse", "Measures radians per mouse unit. Lock the mouse first (first person / shift-lock / hold RMB)", function()
     task.spawn(function()
@@ -3353,6 +3847,7 @@ slider("Combat", "Prediction Latency", "predLatency", 0, 0.5, 2, "Seconds of ext
 slider("Combat", "Projectile Speed", "projSpeed", 0, 2000, 0, "Studs per second, 0 = hitscan. Uncalibrated: the game's real value is unknown")
 section("Combat", "Silent aim")
 toggle("Combat", "Silent Aim (LMB hold)", "silentAim", "Redirects the game's shot while LMB is held. Needs hooks; the method must match how the game aims", ensureHooks)
+toggle("Combat", "Silent: Visible Only", "silentVisible", "Silent aim only picks targets with a clear line of sight")
 toggle("Combat", "Silent: Raycast", "silentRay", "Workspace:Raycast / FindPartOnRay rewrite")
 toggle("Combat", "Silent: Mouse.Hit", "silentMouse", "Mouse.Hit / Target / UnitRay (older games)", ensureHooks)
 toggle("Combat", "Silent: Camera Rays", "silentCam", "ViewportPointToRay / ScreenPointToRay (games that build rays from the cursor)")
@@ -3363,8 +3858,12 @@ toggle("Combat", "Shoot Through Walls", "stw", "While LMB is held, weapon-like r
 section("Combat", "Triggerbot")
 toggle("Combat", "Triggerbot", "triggerbot", "Clicks for you when a target is found")
 dropdown("Combat", "Trigger Mode", "triggerMode", { "Crosshair", "FOV" }, "Crosshair = only when the cursor is exactly on an enemy, FOV = anything inside the aim FOV")
+toggle("Combat", "Trigger Hold Fire", "triggerHold", "Holds the mouse button while a target is under the crosshair (automatic weapons)")
 slider("Combat", "Trigger Distance", "triggerDist", 5, 1500, 0)
 slider("Combat", "Trigger Delay", "triggerDelay", 0.02, 0.5, 2, "Minimum seconds between clicks")
+section("Combat", "Recoil")
+toggle("Combat", "Recoil Compensation", "rcs", "Experimental: cancels upward camera drift while firing when you are not moving the mouse. Does nothing if the game ignores camera writes")
+slider("Combat", "Recoil Strength", "rcsStrength", 10, 100, 0, "Percent of the drift that is cancelled. Uncalibrated")
 section("Combat", "Hitbox expander (client side)")
 toggle("Combat", "Hitbox Expander", "hitbox", "Only helps in games whose hit detection runs on your client")
 dropdown("Combat", "Hitbox Part", "hitboxPart", { "HumanoidRootPart", "Head" })
@@ -3422,7 +3921,9 @@ end)
 section("Visuals", "ESP")
 toggle("Visuals", "ESP Box", "espBox")
 dropdown("Visuals", "ESP Box Style", "espBoxStyle", { "Full", "Corners" })
+toggle("Visuals", "ESP Box Fill", "espBoxFill", "Translucent fill behind the box")
 toggle("Visuals", "ESP Name", "espName")
+toggle("Visuals", "ESP Held Item", "espTool", "Shows the Tool the player is holding")
 toggle("Visuals", "ESP Distance", "espDist")
 toggle("Visuals", "ESP Health Bar", "espHealth")
 toggle("Visuals", "ESP Tracer", "espTracer")
@@ -3443,6 +3944,8 @@ slider("Visuals", "Radar Range", "radarRange", 50, 600, 0, "Studs from the cente
 section("Visuals", "World")
 toggle("Visuals", "Custom Crosshair", "crosshair", "Needs the Drawing API")
 toggle("Visuals", "FPS / Ping Display", "statsHud", "Needs the Drawing API")
+toggle("Visuals", "Time Changer", "timeChanger")
+slider("Visuals", "Time Of Day", "timeValue", 0, 24, 1, "Clock time in hours")
 toggle("Visuals", "Fullbright", "fullbright")
 toggle("Visuals", "No Fog", "noFog")
 toggle("Visuals", "Performance Boost", "perfBoost", nil, function() pcall(perfToggle, true) end, function() pcall(perfToggle, false) end)
@@ -3461,6 +3964,26 @@ toggle("Character", "Auto Reconnect", "autoReconnect")
 toggle("Character", "Anti Ragdoll", "antiRagdoll")
 
 -- ---- Misc ----------------------------------------------------------
+section("Misc", "Game")
+button("Misc", "Re-detect Game", "Runs the detection again and re-applies the matching preset", function()
+    task.spawn(function()
+        local det = runDetection(nil)
+        Hub:Notify("Detected", (det.label or det.name) .. " - " .. det.genre .. " (" .. det.source .. ")", 4)
+        if det.preset then applyPreset(det.preset) end
+    end)
+end)
+button("Misc", "Reset All Settings", "Puts every toggle, slider and dropdown back to its default", function()
+    panic()
+    for _, e in ipairs(Elements) do
+        if (e.Type == "Toggle" or e.Type == "Slider" or e.Type == "Dropdown") and e.Default ~= nil and e.Default ~= "" then
+            Hub:Set(e.Name, e.Default)
+        end
+    end
+    S.calX, S.calY = nil, nil
+    Hub:Notify("PrimeX", "Settings reset to defaults", 3)
+end)
+section("Misc", "Notifications")
+toggle("Misc", "Join / Leave Alerts", "joinNotify")
 section("Misc", "Server")
 button("Misc", "Rejoin Server", "Same server first, any server if that fails", rejoin)
 button("Misc", "Server Hop", "Joins a different public server of this game (needs HTTP access)", function()
@@ -3489,6 +4012,13 @@ keybind("Binds", "Bind: ESP Box", "None", nil, function() flip("ESP Box") end)
 keybind("Binds", "Bind: Panic", "End", "Turns everything off", panic)
 
 Hub:Build(Elements, { "Main", "Combat", "Movement", "Visuals", "Character", "Misc", "Binds" })
+-- the library restores saved textbox text without firing the callback, so read it back here
+do
+    local v = Hub.Flags["Teleport Target (type name)"]
+    if type(v) == "string" then tpQuery = v end
+    v = Hub.Flags["Spectate Target (type name)"]
+    if type(v) == "string" then specQuery = v end
+end
 
 -- ============================================================
 -- Per-game profiles. Fill in your own, keyed by game.GameId or game.PlaceId (both shown on the Main tab).
@@ -3499,12 +4029,20 @@ Hub:Build(Elements, { "Main", "Combat", "Movement", "Visuals", "Character", "Mis
 local GAME_PROFILES = {}
 do
     local prof = GAME_PROFILES[game.GameId] or GAME_PROFILES[game.PlaceId]
-    if prof then
-        task.defer(function()
+    -- first run on this game: apply the detected preset once (a marker file stops it from overwriting your tuning later)
+    local marker = "PrimeX/seen_" .. tostring(game.PlaceId) .. ".txt"
+    local seen = false
+    pcall(function() seen = isfile and isfile(marker) or false end)
+    task.defer(function()
+        if not S.alive then return end
+        if prof then
             if prof.preset then applyPreset(prof.preset) end
             for n, v in pairs(prof.set or {}) do Hub:Set(n, v) end
-        end)
-    end
+        elseif not seen and Detect.preset then
+            applyPreset(Detect.preset)
+        end
+        pcall(function() if writefile and not seen then writefile(marker, "1") end end)
+    end)
 end
 
 -- ============================================================
@@ -3550,5 +4088,6 @@ function Hub:Destroy(instant)
     Janitor:Clean()
 end
 
-print("[PrimeX] v3 loaded | hook=" .. (HOOK_CAPABLE and "capable" or "UNAVAILABLE") .. " | drawing=" .. (HAS_DRAWING and "OK" or "MISSING")
+print("[PrimeX] v4 loaded | game=" .. tostring(Detect.name) .. " | genre=" .. tostring(Detect.genre)
+    .. " | hook=" .. (HOOK_CAPABLE and "capable" or "UNAVAILABLE") .. " | drawing=" .. (HAS_DRAWING and "OK" or "MISSING")
     .. " | mouse=" .. (mouseMoveRel and "OK" or "MISSING"))
